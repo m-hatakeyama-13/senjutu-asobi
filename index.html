@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#27477a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SENJUTU">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>SENJUTU 遊べる試作</title>
+<meta name="claude:search" content="SENJUTUの遊べる試作。指やマウスで印（三角・丸・ひし形など一筆書きの形）を書くと札ができ、場に置くと式神が出て、相手の本丸を壊したら勝ち。1人でコンピューターと戦うタワーディフェンス風のモックアップ。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* 配置の考え方：上に短い説明と再生の操作、下に印ごとの戦場を2列（スマホは1列）で並べる */
+:root {
+  --paper: #eef1f4;
+  --panel: #f9fafb;
+  --ink: #1c2530;
+  --muted: #5b6876;
+  --line: #cfd6de;
+  --accent: #27477a;
+  --field: #e3e8ed;
+  --grid: #d3dae2;
+  --enemy: #77818c;
+  --c-p: #c0432f;
+  --c-m: #2f5cc0;
+  --c-h: #23895a;
+  --c-r: #7a4fb5;
+  --font-display: "Shippori Mincho B1", "Yu Mincho", "Hiragino Mincho ProN", serif;
+  --font-body: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #12171d; --panel: #1a212a; --ink: #e6ebf0; --muted: #98a4b1; --line: #313c48;
+    --accent: #8fb0e6; --field: #202933; --grid: #2b3642; --enemy: #8b95a0;
+    --c-p: #e56a55; --c-m: #6f97ee; --c-h: #4fbf88; --c-r: #b08ae6;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #12171d; --panel: #1a212a; --ink: #e6ebf0; --muted: #98a4b1; --line: #313c48;
+  --accent: #8fb0e6; --field: #202933; --grid: #2b3642; --enemy: #8b95a0;
+  --c-p: #e56a55; --c-m: #6f97ee; --c-h: #4fbf88; --c-r: #b08ae6;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.7; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 16px 56px; display: flex; flex-direction: column; gap: 20px; }
+header { display: flex; flex-direction: column; gap: 6px; }
+h1 { font-family: var(--font-display); font-weight: 800; font-size: 28px; line-height: 1.3; margin: 0; text-wrap: balance; }
+.lead { margin: 0; color: var(--muted); max-width: 46em; }
+.bar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.bar .label { font-size: 13px; color: var(--muted); }
+.group { display: flex; gap: 8px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { font: inherit; font-size: 14px; font-weight: 500; padding: 5px 13px; border: 0; background: transparent; color: var(--ink); cursor: pointer; font-variant-numeric: tabular-nums; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--paper); }
+.seg button:disabled { opacity: 0.3; cursor: not-allowed; }
+.seg.wrapseg { flex-wrap: wrap; }
+.card-head .group { flex-wrap: wrap; }
+button.plain { font: inherit; font-size: 14px; font-weight: 500; padding: 5px 14px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 800px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.name { display: flex; align-items: center; gap: 10px; }
+.seal { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-family: var(--font-display); font-weight: 800; font-size: 18px; }
+h2 { font-family: var(--font-display); font-weight: 800; font-size: 21px; margin: 0; line-height: 1.2; }
+canvas { display: block; width: 100%; border-radius: 8px; background: var(--field); }
+.what { margin: 0; font-weight: 500; }
+.facts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px 10px; margin: 0; }
+@media (max-width: 420px) { .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.facts div { display: flex; flex-direction: column; border-top: 1px solid var(--line); padding-top: 5px; }
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin: 0; padding: 0; list-style: none; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
+.sec { margin-top: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.note { font-size: 13px; color: var(--muted); margin: 0; max-width: 60em; }
+
+/* 遊びの画面：上に戦場、下の左に書く枠、右に札と形の一覧 */
+.wrap { gap: 12px; padding-top: 16px; }
+.hud { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+.hud .hp { font-weight: 700; font-variant-numeric: tabular-nums; }
+.inkbar { flex: 1 1 180px; min-width: 150px; height: 16px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--field); }
+#inkFill { height: 100%; background: var(--ink); width: 100%; }
+#field { touch-action: none; cursor: pointer; }
+#msg { margin: 0; font-weight: 700; min-height: 1.7em; }
+.play { display: grid; grid-template-columns: minmax(200px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 640px) { .play { grid-template-columns: minmax(0, 1fr); } }
+.padbox { display: flex; flex-direction: column; gap: 6px; }
+#pad { width: 100%; max-width: 300px; aspect-ratio: 1; background: var(--panel); border: 2px dashed var(--line); border-radius: 12px; touch-action: none; cursor: crosshair; }
+.side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.cardrow { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#card { display: flex; gap: 6px; align-items: center; min-height: 52px; min-width: 190px; padding: 8px 10px; border: 2px solid var(--line); border-radius: 10px; background: var(--panel); touch-action: none; user-select: none; }
+#card.ready { border-color: var(--accent); cursor: grab; }
+.empty { color: var(--muted); font-size: 13px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px 3px 5px; border-radius: 16px; color: #fff; font-weight: 700; font-size: 14px; }
+.chip.mod, .lg.mod svg { background: var(--accent); }
+.a-p.chip, .lg.a-p svg { background: var(--c-p); } .a-m.chip, .lg.a-m svg { background: var(--c-m); } .a-h.chip, .lg.a-h svg { background: var(--c-h); } .a-r.chip, .lg.a-r svg { background: var(--c-r); }
+#ghost { position: fixed; z-index: 10; pointer-events: none; transform: translate(-50%, -50%); display: flex; gap: 6px; padding: 8px 10px; border: 2px solid var(--accent); border-radius: 10px; background: var(--panel); opacity: 0.9; }
+#legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; }
+.lg { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; font-weight: 700; font-size: 14px; text-align: left; cursor: pointer; }
+.lg svg { border-radius: 6px; color: #fff; flex: none; }
+.lg small { display: block; font-weight: 500; font-size: 12px; color: var(--muted); }
+/* iPad：全画面で、戦場を大きく。書いている間に画面が動かないようにする */
+html, body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.wrap { max-width: none; padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); gap: 8px; }
+header { display: none; }
+#field { width: min(100%, calc((100vh - 400px) * 26 / 11)); min-width: min(100%, 560px); margin: 0 auto; }
+.play { grid-template-columns: 250px minmax(0, 1fr); }
+#pad { max-width: 250px; }
+#msg { min-height: 1.5em; }
+@media (max-width: 640px) { .play { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>SENJUTU 遊べる試作</h1>
+  <p class="lead">印を書いて札を作り、場に置いて式神を呼びます。相手の本丸を壊したら勝ちです。</p></header>
+  <div class="bar hud">
+    <span>自分の本丸 <span class="hp" id="hpMine"></span></span>
+    <span>相手の本丸 <span class="hp" id="hpFoe"></span></span>
+    <span class="label">墨</span><div class="inkbar" aria-hidden="true"><div id="inkFill"></div></div><span class="hp" id="inkNum"></span>
+  </div>
+  <canvas id="field" aria-label="戦場。左が自分の陣地、右が相手の陣地"></canvas>
+  <p id="msg" role="status"></p>
+  <div class="play">
+    <div class="padbox"><span class="label" style="font-size:13px;color:var(--muted)">ここに印を一筆で書きます</span><canvas id="pad" aria-label="印を書く枠"></canvas></div>
+    <div class="side">
+      <div class="cardrow"><div id="card"></div><button type="button" class="plain" id="clear">札を消す</button></div>
+      <p class="note" id="cardInfo"></p>
+      <div id="legend" aria-label="印の形の一覧。押しても札に足せます"></div>
+      <p class="note">行動印（物理・魔法・回復・守備）が入った札は式神になります。律印・法印だけの札は加護になり、味方の式神1体に1枚だけ重ねられます。書きにくいときは、上の一覧を押しても印を足せます。</p>
+    </div>
+  </div>
+  <div class="bar">
+    <div class="group"><span class="label">速さ</span><div class="seg" id="speed" role="group" aria-label="速さ"><button type="button" data-v="1">等速</button><button type="button" data-v="2">2倍</button><button type="button" data-v="3">3倍</button></div></div>
+    <div class="group"><span class="label">相手の強さ</span><div class="seg" id="level" role="group" aria-label="相手の強さ"><button type="button" data-v="0">よわい</button><button type="button" data-v="1">ふつう</button><button type="button" data-v="2">つよい</button></div></div>
+    <button type="button" class="plain" id="pause">止める</button>
+    <button type="button" class="plain" id="restart">最初から</button>
+  </div>
+  <p class="note">墨は100から始まり、1秒に2ずつ戻ります。行動印は10墨、律印・法印は3墨です。数値や相手の動きはどれも仮です。</p>
+</div>
+<div id="ghost" hidden></div>
+<script>
+
+
+const FW = 26, FH = 11;
+const KIND = {
+  p: { ja: '物理', ch: '物', col: '--c-p' },
+  m: { ja: '魔法', ch: '魔', col: '--c-m' },
+  h: { ja: '回復', ch: '回', col: '--c-h' },
+  r: { ja: '守備', ch: '守', col: '--c-r' },
+  pm: { ja: '物理＋魔法', ch: '物魔', cs: ['p', 'm'] },
+  ph: { ja: '物理＋回復', ch: '物回', cs: ['p', 'h'] },
+  pg: { ja: '物理＋守備', ch: '物守', cs: ['p', 'r'] },
+  mh: { ja: '魔法＋回復', ch: '魔回', cs: ['m', 'h'] },
+  mg: { ja: '魔法＋守備', ch: '魔守', cs: ['m', 'r'] },
+  hg: { ja: '回復＋守備', ch: '回守', cs: ['h', 'r'] },
+  ppm: { ja: '物理×2＋魔法', ch: '物物魔', cs: ['p', 'p', 'm'] },
+  mmp: { ja: '魔法×2＋物理', ch: '魔魔物', cs: ['m', 'm', 'p'] },
+  pph: { ja: '物理×2＋回復', ch: '物物回', cs: ['p', 'p', 'h'] },
+  hhp: { ja: '回復×2＋物理', ch: '回回物', cs: ['h', 'h', 'p'] },
+  ppg: { ja: '物理×2＋守備', ch: '物物守', cs: ['p', 'p', 'r'] },
+  pgg: { ja: '物理＋守備×2', ch: '物守守', cs: ['p', 'r', 'r'] },
+  mmh: { ja: '魔法×2＋回復', ch: '魔魔回', cs: ['m', 'm', 'h'] },
+  hhm: { ja: '回復×2＋魔法', ch: '回回魔', cs: ['h', 'h', 'm'] },
+  mmg: { ja: '魔法×2＋守備', ch: '魔魔守', cs: ['m', 'm', 'r'] },
+  mgg: { ja: '魔法＋守備×2', ch: '魔守守', cs: ['m', 'r', 'r'] },
+  hhg: { ja: '回復×2＋守備', ch: '回回守', cs: ['h', 'h', 'r'] },
+  ggh: { ja: '守備×2＋回復', ch: '守守回', cs: ['r', 'r', 'h'] },
+  pmh: { ja: '物理＋魔法＋回復', ch: '物魔回', cs: ['p', 'm', 'h'] },
+  pmg: { ja: '物理＋魔法＋守備', ch: '物魔守', cs: ['p', 'm', 'r'] },
+  phg: { ja: '物理＋回復＋守備', ch: '物回守', cs: ['p', 'h', 'r'] },
+  mhg: { ja: '魔法＋回復＋守備', ch: '魔回守', cs: ['m', 'h', 'r'] },
+};
+const SINGLES = ['p', 'm', 'h', 'r'], PAIRS = ['pm', 'ph', 'pg', 'mh', 'mg', 'hg'], TRIPLES = ['ppm', 'mmp', 'pph', 'hhp', 'ppg', 'pgg', 'mmh', 'hhm', 'mmg', 'mgg', 'hhg', 'ggh'], THREES = ['pmh', 'pmg', 'phg', 'mhg'], ALL = SINGLES.concat(PAIRS, TRIPLES, THREES);
+// いま画面に出す組み合わせ（ほかの22通りは中身を残したまま隠している）
+const HOU = ['fk', 'fc', 'fa'], RITSU = ['rs', 'ra', 'rf'].concat(HOU), BASES = [
+  { role: 'p', n: 1, max: 5, ja: '物理' }, { role: 'm', n: 1, max: 5, ja: '魔法' }, { role: 'h', n: 1, max: 5, ja: '回復' }, { role: 'r', n: 1, max: 5, ja: '守備' },
+  { role: 'pm', n: 1, max: 4, ja: '物理＋魔法' }, { role: 'm', n: 3, max: 3, ja: '魔法×3' }, { role: 'h', n: 3, max: 3, ja: '回復×3' }, { role: 'r', n: 2, max: 4, ja: '守備×2' }, { role: 'r', n: 3, max: 3, ja: '守備×3' }];
+KIND.rs = { ja: '射程', ch: '射' }; KIND.ra = { ja: '範囲', ch: '範' }; KIND.rf = { ja: '設置', ch: '設' }; KIND.fk = { ja: '回避', ch: '避' }; KIND.fc = { ja: '連鎖', ch: '鎖' }; KIND.fa = { ja: '加速', ch: '速' }; KIND.fz = { ja: '増幅', ch: '増' };
+const SHOWN = RITSU;
+for (const k of SINGLES) KIND[k].cs = [k];
+const ROCK_R = [0, 0.6, 0.85, 1.1];
+const state = { speed: 4, paused: false, n: Object.fromEntries(ALL.concat(RITSU).map(k => [k, 1])), c: Object.fromEntries(RITSU.map(k => [k, 1])) };
+
+function fall(d) { return Math.max(0.2, 1 - 0.1 * Math.max(0, d - 1)); }
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const BODY = 0.34, LINE_HALF = 0.05 + BODY;
+// 扇形に体が触れているか（中心は式神の中心）
+function inFanBody(px, py, ux, uy, half, r) { const dd = Math.hypot(px, py); if (dd > r + BODY) return false; if (dd < 1e-6) return true; const ang = Math.acos(Math.max(-1, Math.min(1, (px * ux + py * uy) / dd))); return ang <= half + Math.asin(Math.min(1, BODY / dd)); }
+
+let ID = 0;
+function setSelfBar(u) { u.shield = u.selfBar.hits; u.shieldMax = u.shield; u.shieldKb = false; u.shieldRegen = 0; u.shieldThorn = u.selfBar.thorn || 0; u.shieldHard = !!u.selfBar.hard; u.shieldKbHit = u.selfBar.kbP || 0; }
+// 律印をつける（数値は仮）
+const BON = { rs: [60, 7], ra: [80, 6], rf: [100, 5], fk: [40, 8], fc: [60, 7], fa: [80, 6] };
+const ST = { rs: [2, 4, 5, 6, 7], fk: [0.25, 0.4, 0.55, 0.7, 0.8] };
+function ritsu(u, t, c) {
+  c = c || 1; u.ritsu = t;
+  // 律印・法印にも少しステータスがある（体力＋威力×20＝200）
+  const bon = BON[t]; if (bon) { u.maxHp += bon[0] * c; u.hp = u.maxHp; if (u.dmg) u.dmg += bon[1] * c; else if (u.heal) u.heal += bon[1] * c; }
+  if (t === 'rs') { u.reach += ST.rs[c - 1]; if (u.guard) u.gInterval += c; }
+  if (t === 'ra') { if (u.big) u.bigR = 1.5 + 0.5 * c; else if (u.crystal) u.tauntR = 2.5 + 0.5 * c; else if (u.attacker) u.fan = 30 * c * Math.PI / 180; else u.area = 1.5 + 0.5 * (c - 1); }
+  if (t === 'rf') { const m = 1.5 + 0.3 * (c - 1); u.v = 0; u.fixed = true; u.maxHp = Math.round(u.maxHp * m); u.hp = u.maxHp; if (u.dmg) u.dmg = Math.round(u.dmg * m); if (u.heal) u.heal = Math.round(u.heal * m); if (u.guard) u.gInterval = Math.round(u.gInterval / m * 10) / 10; }
+  if (t === 'fk') { if (u.crystal) u.rockDodge = ST.fk[c - 1]; else u.dodge = ST.fk[c - 1]; }
+  if (t === 'fc') { if (u.crystal) u.shards = 2 * c + 1; else u.chain = c; }
+  if (t === 'fa') { const m = 1 + 0.2 * c; u.v *= m; if (u.interval) u.interval = Math.round(u.interval / m * 10) / 10; if (u.gInterval) u.gInterval = Math.round(u.gInterval / m * 10) / 10; }
+  return u;
+}
+// 律印・法印をつけたときの説明
+function whatR(k, B, c) {
+  const key = B.role === 'pm' ? 'pm' : B.role + B.n, a = ST.rs[c - 1], deg = 30 * c, ar = 1.5 + 0.5 * (c - 1), mul = (1.5 + 0.3 * (c - 1)).toFixed(1), pct = Math.round(ST.fk[c - 1] * 100), hop = c, sp = (1 + 0.2 * c).toFixed(1);
+  const kbNo = 'ノックバックは効きません。';
+  if (k === 'rs') return ({
+    p1: `届く距離が1マスから${1 + a}マスに伸びます。離れた所から1体を攻撃できます。遠い相手ほど威力が落ちます（1マスを超えたぶん、1マスにつき1割）。`,
+    m1: `撃てる距離が2マスから${2 + a}マスに伸びます。直線上の敵全員に当たるのは同じです。遠い相手ほど威力が落ちます（1マスを超えたぶん、1マスにつき1割）。`,
+    h1: `回復の届く距離が3マスから${3 + a}マスに伸びます。回復の量は落ちません。遠くても同じ量です。`,
+    r1: `バリアをかけられる距離が3マスから${3 + a}マスに伸びます。かわりに、かける間隔が${c}秒延びます。`,
+    pm: `貫通する線が1マスから${1 + a}マスに伸びます。線の上の敵全員に当たり、狙った相手のまわり1マスで爆発が起きます。遠い相手ほど威力が落ちます。`,
+    m3: `大魔法を落とせる距離が6マスから${6 + a}マスに伸びます。遠くても威力は落ちません。`,
+    h3: `回復と蘇生の届く距離が3マスから${3 + a}マスに伸びます。遠くで倒れた味方も蘇生できます。`,
+    r2: `バリアをかけられる距離が3マスから${3 + a}マスに伸びます。かわりに、かける間隔が${c}秒延びます。バリアが割れたときのノックバックはそのままです。`,
+    r3: `クリスタルを落とせる距離が7マスから${7 + a}マスに伸びます。かわりに、落とす間隔が${c}秒延びます。` })[key];
+  if (k === 'ra') return ({
+    p1: `殴るときに、前方の扇形（${deg}度）にいる敵のうち、手前にいる敵に当たります。ほかの敵の後ろに隠れた敵には当たりません。届く距離が1マスなので、射程と重ねないと広がりは小さいです。`,
+    m1: `細い直線（太さ0.1マス）のかわりに、前方の扇形（${deg}度）に触れた敵全員に当たります。扇形は式神の中心から広がります。`,
+    h1: `回復した味方のまわり${ar}マスにいる味方も、一緒に回復します。`,
+    r1: `バリアをかけた味方のまわり${ar}マスにいる、バリアのない味方にも、一緒にバリアがかかります。`,
+    pm: `貫通する線が、前方の扇形（${deg}度）に変わります。扇形の中の敵全員に当たります。爆発は、狙った1体のまわりだけで起きます。`,
+    m3: `大魔法の当たる広さが、まわり1.5マスから${1.5 + 0.5 * c}マスに広がります。`,
+    h3: `回復した味方のまわり${ar}マスにいる味方も、一緒に回復します。蘇生のときは、まわり${ar}マスに倒れている味方も、1体ずつ3割の確率で蘇生します。`,
+    r2: `バリアをかけた味方のまわり${ar}マスにいる、バリアのない味方にも、一緒にバリアがかかります。どのバリアも、割れたときにノックバックが起きます。`,
+    r3: `クリスタルが敵を引きつける広さが、まわり2.5マスから${2.5 + 0.5 * c}マスに広がります。` })[key];
+  if (k === 'rf') return ({
+    p1: `呼んだ場所から動きません。体力と威力が${mul}倍になります。届く距離は1マスのままなので、敵が近づいて来たときだけ殴ります。`,
+    m1: `呼んだ場所から動きません。体力と威力が${mul}倍になります。2マス以内に来た敵を、直線に貫通する魔法で撃ちます。`,
+    h1: `呼んだ場所から動きません。体力と回復の量が${mul}倍になります。3マス以内にいる味方だけを回復します。`,
+    r1: `呼んだ場所から動きません。体力が${mul}倍になり、かける間隔が短くなります。3マス以内にいる味方だけにバリアをかけます。`,
+    pm: `呼んだ場所から動きません。体力と威力が${mul}倍になります。敵が近づいて来たときだけ、貫通と爆発で攻撃します。`,
+    m3: `呼んだ場所から動きません。体力と威力が${mul}倍になります。下がれないので、2マスより近づかれると何もできません。`,
+    h3: `呼んだ場所から動きません。体力と回復の量が${mul}倍になります。3マス以内にいる味方だけを回復・蘇生します。`,
+    r2: `呼んだ場所から動きません。体力が${mul}倍になり、かける間隔が短くなります。3マス以内にいる味方だけにバリアをかけます。`,
+    r3: `呼んだ場所から動きません。体力が${mul}倍になり、クリスタルを落とす間隔が短くなります。` })[key] + kbNo;
+  if (k === 'fk') return key === 'r3' ? `落としたクリスタルが、${pct}%の確率で攻撃をよけます。クリスタルが長持ちします。式神自身はよけません。`
+    : `攻撃を受けるとき、${pct}%の確率でよけます。爆発や大魔法のような範囲の攻撃もよけます。` + (B.role === 'r' ? 'バリアがかかっている味方は、バリアが先に攻撃を受けます。' : '');
+  if (k === 'fc') return ({
+    p1: `殴った相手から、2.5マス以内の別の敵へ攻撃が飛び移ります。${hop}回まで飛び移り、飛ぶたびに威力が半分になります。もう当たった敵には戻りません。`,
+    m1: `魔法が当たった相手から、2.5マス以内の別の敵へ飛び移ります。${hop}回まで飛び移り、飛ぶたびに威力が半分になります。もう当たった敵には戻りません。`,
+    h1: `回復した味方から、2.5マス以内の別の傷ついた味方へ回復が飛び移ります。${hop}回まで飛び移り、飛ぶたびに量が半分になります。`,
+    r1: `バリアをかけた味方から、2.5マス以内のバリアのない味方へ飛び移ります。${hop}回まで飛び移り、1回で最大${hop + 1}体にバリアがかかります。`,
+    pm: `攻撃が、2.5マス以内の別の敵へ${hop}回まで飛び移ります。爆発は、最後に当たった敵のまわり1マスで起き、爆発のダメージは倍（威力の6割）になります。`,
+    m3: `大魔法が落ちた場所から、2.5マス以内の別の敵の所へ、次の大魔法が落ちます。${hop}回まで続き、落ちるたびに威力が半分になります。`,
+    h3: `回復が${hop}回まで飛び移ります。蘇生のときは、2.5マス以内に倒れている別の味方へ飛び移り、1体ずつ3割の確率で蘇生します。`,
+    r2: `バリアをかけた味方から、2.5マス以内のバリアのない味方へ飛び移ります。${hop}回まで飛び移り、1回で最大${hop + 1}体にバリアがかかります。どのバリアも、割れたときにノックバックが起きます。`,
+    r3: `クリスタルが割れたとき、破片が${2 * c + 1}つ、まわりへ飛び散ります（3マス先まで）。当たった敵は少しだけダメージを受けて吹き飛び、行動の待ち時間が半分戻ります。` })[key];
+  if (k === 'fa') { const u0 = mk(B.role, B.n, 0, 0, 0), u1 = ritsu(mk(B.role, B.n, 0, 0, 0), 'fa', c), i0 = u0.interval || u0.gInterval, i1 = u1.interval || u1.gInterval; return `動く速さと行動の速さが${sp}倍になります（間隔は${i0}秒から${i1}秒）。`; }
+  return '';
+}
+function mk(role, n, team, x, y, focus) {
+  const u = { id: ID++, role, n, team, x, y, focus: !!focus, alive: true, cd: 1, gcd: 1, deadT: -1, rcd: 1.5 };
+  if (role === 'p') { u.maxHp = 1000 * n; u.v = 2.0 * n; u.reach = 1; u.interval = 9 - n; u.dmg = 48 * n; }
+  else if (role === 'm') { u.maxHp = 800 * n; u.v = 0.75 * n; u.reach = 2 * n; u.interval = 14 - 2 * n; u.dmg = 72 * n; if (n === 3) { u.big = true; u.minR = 2; u.dmg = 289; } }
+  else if (role === 'h') { u.maxHp = 800 * n; u.v = 3 * n; u.reach = 3; u.interval = 12 - 2 * n; u.heal = 25 * n; }
+  else if (role === 'r') { u.maxHp = 1500 * n; u.v = 1.5 * n; u.reach = 3; u.hits = 3; u.gInterval = 15 - 2 * n; u.guard = true; if (n === 3) { u.crystal = true; u.reach = 7; u.gInterval = 12; u.tauntR = 2.5; } }
+  else if (role === 'pm') { u.maxHp = 1800; u.v = 2.8; u.reach = 1; u.interval = 10; u.dmg = 120; u.expl = 0.3; u.pierceMelee = true; u.atk2 = true; }
+  else if (role === 'ph') { u.maxHp = 1800; u.v = 5.0; u.reach = 1; u.interval = 9; u.dmg = 90; u.absorb = 0.2; u.atk2 = true; }
+  else if (role === 'pg') { u.maxHp = 2500; u.v = 3.5; u.reach = 1; u.interval = 10.5; u.dmg = 54; u.selfBar = { hits: 8, p: 0.3 }; u.atk2 = true; }
+  else if (role === 'mh') { u.maxHp = 1600; u.v = 3.75; u.reach = 2; u.interval = 11; u.dmg = 114; u.magic = true; u.absorb = 0.15; u.atk2 = true; }
+  else if (role === 'mg') { u.maxHp = 2300; u.v = 2.25; u.reach = 2; u.interval = 12.5; u.dmg = 78; u.magic = true; u.selfBar = { hits: 4, p: 0.3 }; u.atk2 = true; }
+  else if (role === 'hg') { u.maxHp = 2300; u.v = 4.5; u.reach = 3; u.hits = 3; u.gInterval = 10; u.guard = true; u.regen = 15; }
+  else if (role === 'pgg') { u.maxHp = 4000; u.v = 3.5; u.reach = 1; u.interval = 9.5; u.dmg = 60; u.selfBar = { hits: 8, p: 0.3, kbP: 0.3 }; u.atk2 = true; }
+  else if (role === 'mgg') { u.maxHp = 3800; u.v = 2.25; u.reach = 2; u.interval = 11.5; u.dmg = 84; u.magic = true; u.selfBar = { hits: 4, p: 0.3, kbP: 0.3 }; u.atk2 = true; }
+  else if (role === 'ppm') { u.maxHp = 2800; u.v = 4.8; u.reach = 1; u.interval = 9; u.dmg = 168; u.expl = 0.3; u.pierceMelee = true; u.atk2 = true; }
+  else if (role === 'mmp') { u.maxHp = 2600; u.v = 3.5; u.reach = 4; u.interval = 9; u.dmg = 192; u.magic = true; u.expl = 0.3; u.atk2 = true; }
+  else if (role === 'pph') { u.maxHp = 2800; u.v = 7.0; u.reach = 1; u.interval = 8; u.dmg = 138; u.absorb = 0.2; u.atk2 = true; }
+  else if (role === 'hhp') { u.maxHp = 2600; u.v = 8.0; u.reach = 1; u.interval = 8; u.dmg = 132; u.absorb = 0.4; u.absorbAlly = true; u.atk2 = true; }
+  else if (role === 'ppg') { u.maxHp = 3500; u.v = 5.5; u.reach = 1; u.interval = 9.5; u.dmg = 102; u.selfBar = { hits: 8, p: 0.3 }; u.atk2 = true; }
+  else if (role === 'mmh') { u.maxHp = 2400; u.v = 4.5; u.reach = 4; u.interval = 10; u.dmg = 186; u.magic = true; u.absorb = 0.15; u.atk2 = true; }
+  else if (role === 'hhm') { u.maxHp = 2400; u.v = 6.75; u.reach = 2; u.interval = 10; u.dmg = 156; u.magic = true; u.absorb = 0.4; u.absorbAlly = true; u.atk2 = true; }
+  else if (role === 'mmg') { u.maxHp = 3100; u.v = 3.0; u.reach = 4; u.interval = 11.5; u.dmg = 150; u.magic = true; u.selfBar = { hits: 4, p: 0.3 }; u.atk2 = true; }
+  else if (role === 'hhg') { u.maxHp = 3100; u.v = 7.5; u.reach = 3; u.interval = 8; u.heal = 54; u.grantBar = 1; }
+  else if (role === 'ggh') { u.maxHp = 3800; u.v = 6.0; u.reach = 3; u.hits = 3; u.gInterval = 9; u.guard = true; u.regen = 15; u.kbBreak = true; }
+  else if (role === 'pmh') { u.maxHp = 2600; u.v = 5.8; u.reach = 1; u.interval = 10; u.dmg = 162; u.pierceMelee = true; u.expl = 0.3; u.absorb = 0.2; u.atk2 = true; }
+  else if (role === 'pmg') { u.maxHp = 3300; u.v = 4.3; u.reach = 1; u.interval = 11; u.dmg = 126; u.pierceMelee = true; u.expl = 0.3; u.selfBar = { hits: 8, p: 0.3 }; u.atk2 = true; }
+  else if (role === 'phg') { u.maxHp = 3300; u.v = 6.5; u.reach = 1; u.interval = 10.3; u.dmg = 96; u.absorb = 0.2; u.selfBar = { hits: 8, p: 0.3 }; u.atk2 = true; }
+  else if (role === 'mhg') { u.maxHp = 3100; u.v = 5.25; u.reach = 2; u.interval = 11.7; u.dmg = 120; u.magic = true; u.absorb = 0.15; u.selfBar = { hits: 4, p: 0.3 }; u.atk2 = true; }
+  else { u.maxHp = 260; u.v = 1.0; u.reach = 1; u.interval = 5; u.dmg = 60; }
+  u.hp = u.maxHp;
+  if (u.selfBar) setSelfBar(u);
+  u.attacker = role === 'p' || role === 'm' || role === 'e' || !!u.atk2;
+  return u;
+}
+
+class Scene {
+  constructor(kind) { this.kind = kind; this.reset(); }
+  reset() {
+    const n = state.n[this.kind], k = this.kind;
+    this.t = 0; this.rocks = []; this.fx = []; this.pending = []; this.endT = -1; this.msg = '';
+    const E = (x, y) => mk('e', 1, 1, x, y);
+    if (RITSU.includes(k)) {
+      const B = BASES[n - 1], b = B.role[0], fx = k === 'rf' ? { p: 7, m: 6, h: 7, r: 7 }[b] : { p: 2, m: 1.5, h: 1.5, r: 1.5 }[b];
+      const f = ritsu(mk(B.role, B.n, 0, fx, 3.5, true), k, Math.min(state.c[k], B.max));
+      if (b === 'p') this.U = k === 'ra' || k === 'fc' || B.role === 'pm' ? [f, E(12.5, 3.1), E(13, 3.9), E(13.7, 3.4), E(14.6, 3.7)] : [f, E(13, 1.5), E(14.5, 3.5), E(13, 5.5)];
+      if (b === 'm') this.U = k === 'ra' ? [f, mk('p', 1, 0, 4, 3.5), E(11, 2.6), E(11.3, 3.5), E(11, 4.4), E(12.8, 3.5)] : [f, mk('p', 1, 0, 4, 3.5), E(10.5, 3.5), E(12, 3.2), E(13.5, 3.8), E(15, 3.5)];
+      if (b === 'h') this.U = [f, mk('p', 1, 0, 3.5, 2.8), mk('p', 1, 0, 3.5, 4.2), E(12.5, 2), E(14, 3.5), E(12.5, 5), E(15, 2.8)];
+      if (b === 'r') this.U = [f, mk('p', 1, 0, 3.5, 2.5), mk('p', 1, 0, 4, 3.5), mk('p', 1, 0, 3.5, 4.5), E(12.5, 1.5), E(14, 3.5), E(12.5, 5.5), E(15, 2.5)];
+      return;
+    }
+    if (k === 'p') this.U = [mk('p', n, 0, 2, 3.5, true), E(13, 1.5), E(14.5, 3.5), E(13, 5.5)];
+    if (k === 'm') this.U = [mk('m', n, 0, 1.5, 3.5, true), mk('p', 1, 0, 4, 3.5), E(10.5, 3.5), E(12, 3.2), E(13.5, 3.8), E(15, 3.5)];
+    if (k === 'h') this.U = [mk('h', n, 0, 1.5, 3.5, true), mk('p', 1, 0, 3.5, 2.5), mk('p', 1, 0, 3.5, 4.5), E(12.5, 2), E(14, 3.5), E(12.5, 5), E(15, 2.8)];
+    if (k === 'r') this.U = [mk('r', n, 0, 1.5, 3.5, true), mk('p', 1, 0, 3.5, 1.5), mk('p', 1, 0, 4, 3.5), mk('p', 1, 0, 3.5, 5.5), E(12.5, 1.5), E(14, 3.5), E(12.5, 5.5), E(15, 2.5)];
+    if (k === 'pm') this.U = [mk(k, 1, 0, 2, 3.5, true), E(12.5, 3.1), E(13, 3.9), E(13.7, 3.4), E(14.6, 3.7)];
+    if (k === 'ph') this.U = [mk(k, 1, 0, 2, 3.5, true), E(13, 1.5), E(14.5, 3.5), E(13, 5.5), E(15, 4.5)];
+    if (TRIPLES.concat(THREES).includes(k) && k !== 'pgg' && k !== 'mgg') {
+      const f = mk(k, 1, 0, 1.8, 3.5, true);
+      this.U = !f.attacker ? [f, mk('p', 1, 0, 3.5, 1.5), mk('p', 1, 0, 4, 3.5), mk('p', 1, 0, 3.5, 5.5), E(12.5, 1.5), E(14, 3.5), E(12.5, 5.5), E(15, 2.5)]
+        : f.reach > 1 ? [f, mk('p', 1, 0, 4, 2.5), E(10.5, 3.5), E(12, 3.2), E(13.5, 3.8), E(15, 3.5)]
+        : f.absorbAlly ? [f, mk('p', 1, 0, 3, 2.3), E(12.5, 3.1), E(13, 3.9), E(13.7, 3.4), E(14.6, 3.7)]
+        : [f, E(12.5, 3.1), E(13, 3.9), E(13.7, 3.4), E(14.6, 3.7)];
+    }
+    if (k === 'pgg') this.U = [mk(k, 1, 0, 2, 3.5, true), E(13, 2), E(14.5, 3.5), E(13, 5)];
+    if (k === 'mgg') this.U = [mk(k, 1, 0, 1.5, 3.5, true), mk('p', 1, 0, 4, 2.5), E(10.5, 3.5), E(12, 3.2), E(13.5, 3.8), E(15, 3.5)];
+    if (k === 'pg') this.U = [mk(k, 1, 0, 2, 3.5, true), E(13, 2), E(14.5, 3.5), E(13, 5)];
+    if (k === 'mh') this.U = [mk(k, 1, 0, 1.5, 3.5, true), mk('p', 1, 0, 4, 3.5), E(10.5, 3.5), E(12, 3.2), E(13.5, 3.8), E(15, 3.5)];
+    if (k === 'mg') this.U = [mk(k, 1, 0, 1.5, 3.5, true), mk('p', 1, 0, 4, 2.5), E(10.5, 3.5), E(12, 3.2), E(13.5, 3.8), E(15, 3.5)];
+    if (k === 'hg') this.U = [mk(k, 1, 0, 1.5, 3.5, true), mk('p', 1, 0, 3.5, 1.5), mk('p', 1, 0, 4, 3.5), mk('p', 1, 0, 3.5, 5.5), E(12.5, 1.5), E(14, 3.5), E(12.5, 5.5), E(15, 2.5)];
+  }
+  addFx(f) { f.t0 = this.t; this.fx.push(f); }
+  num(x, y, v, col) { this.addFx({ type: 'num', x, y, text: String(Math.round(v)), col, dur: 0.9 }); }
+  hurt(tg, amt, src) {
+    if (tg.isRock) { if (tg.dodge && Math.random() < tg.dodge) { this.addFx({ type: 'num', x: tg.x + 0.5, y: tg.y - 0.5, text: 'よけた', col: 'accent', dur: 0.9 }); return 0; } tg.hp -= amt; this.num(tg.x, tg.y - tg.r, amt, 'muted'); return amt; }
+    if (!tg.alive) return 0;
+    if (tg.shield > 0) {
+      tg.shield -= 1;
+      this.addFx({ type: 'num', x: tg.x + 0.5, y: tg.y - 0.5, text: '防いだ', col: 'r', dur: 0.9 });
+      if (tg.shieldKbHit && Math.random() < tg.shieldKbHit) {
+        // 攻撃を受けたとき確率で発動：まわりの敵全員を吹き飛ばす
+        this.addFx({ type: 'ring', x: tg.x, y: tg.y, r: 1.8, col: 'r', dur: 0.6 });
+        for (const e of this.U) if (e.alive && e.team !== tg.team && dist(e, tg) <= 1.8) this.knock(e);
+      }
+      if (tg.shieldThorn && src && src.alive) { this.addFx({ type: 'slash', x1: tg.x, y1: tg.y, x2: src.x, y2: src.y, col: 'r', dur: 0.3 }); this.hurt(src, tg.shieldThorn); }
+      if (tg.shield <= 0 && tg.shieldKb) {
+        // 割れた勢いで、まわりの敵を相手の陣地のほうへ吹き飛ばす
+        this.addFx({ type: 'ring', x: tg.x, y: tg.y, r: 1.8, col: 'r', dur: 0.6 });
+        for (const e of this.U) if (e.alive && e.team !== tg.team && dist(e, tg) <= 1.8) this.knock(e);
+      }
+      return 0;
+    }
+    if (tg.dodge && Math.random() < tg.dodge) { this.addFx({ type: 'num', x: tg.x + 0.5, y: tg.y - 0.5, text: 'よけた', col: 'accent', dur: 0.9 }); return 0; }
+    tg.hp -= amt; this.num(tg.x, tg.y - 0.5, amt, tg.team === 0 ? 'ink' : 'muted');
+    if (tg.hp <= 0) { tg.alive = false; tg.deadT = this.t; }
+    return amt;
+  }
+  knock(e, half) {
+    // 設置した式神には効かない。吹き飛ばされたあと5秒間は吹き飛ばされない
+    if (e.fixed || this.t < (e.kbImm || 0)) return;
+    e.kbImm = this.t + 5; e.kb = 3;
+    if (e.interval) e.cd = half ? Math.min(e.interval, e.cd + e.interval / 2) : e.interval;
+  }
+  shatter(rk) {
+    // 割れたクリスタルの破片が、まわりへまんべんなく飛ぶ
+    const a0 = Math.random() * 6.283;
+    for (let i = 0; i < rk.shards; i++) {
+      const an = a0 + i * 6.283 / rk.shards, ux = Math.cos(an), uy = Math.sin(an); let hit = null, hd = 3;
+      for (const x of this.U) { if (!x.alive || x.team === rk.team) continue; const px = x.x - rk.x, py = x.y - rk.y, al = px * ux + py * uy; if (al < 0 || al > hd || Math.abs(px * uy - py * ux) > 0.5) continue; hd = al; hit = x; }
+      this.addFx({ type: 'bolt', x1: rk.x, y1: rk.y, x2: rk.x + ux * hd, y2: rk.y + uy * hd, dur: 0.5, col: 'r' });
+      if (hit) { this.hurt(hit, 10); this.knock(hit, true); }
+    }
+  }
+  bigDrop(u, cx, cy, dmg, left, seen) {
+    const team = u.team, R = u.bigR || 1.5;
+    this.addFx({ type: 'tele', x: cx, y: cy, r: R, dur: 0.8 });
+    this.pending.push({ at: this.t + 0.8, fn: () => {
+      this.addFx({ type: 'blast', x: cx, y: cy, r: R, dur: 0.5 });
+      for (const x of this.U) if (x.alive && x.team !== team && Math.hypot(x.x - cx, x.y - cy) <= R) { seen.add(x); this.hurt(x, dmg); }
+      for (const rk of this.rocks) if (rk.hp > 0 && rk.team !== team && Math.hypot(rk.x - cx, rk.y - cy) <= R) this.hurt(rk, dmg * 0.5);
+      if (left > 0) { let nx = null, nd = 2.5; for (const x of this.U) if (x.alive && x.team !== team && !seen.has(x)) { const dd = Math.hypot(x.x - cx, x.y - cy); if (dd <= nd) { nd = dd; nx = x; } } if (nx) { this.addFx({ type: 'beam', x1: cx, y1: cy, x2: nx.x, y2: nx.y, col: 'm', dur: 0.6 }); this.bigDrop(u, nx.x, nx.y, dmg * 0.5, left - 1, seen); } }
+    } });
+  }
+  nearest(u, pred) {
+    let b = null, bd = 1e9;
+    for (const e of this.U) if (e.alive && e.team !== u.team && (!pred || pred(e))) { const d = dist(e, u); if (d < bd) { bd = d; b = e; } }
+    return b;
+  }
+  blocking(u, e) {
+    const dx = e.x - u.x, dy = e.y - u.y, len = Math.hypot(dx, dy); if (len < 1e-6) return null;
+    const ux = dx / len, uy = dy / len; let b = null, bd = 1e9;
+    for (const rk of this.rocks) {
+      if (rk.hp <= 0 || rk.team === u.team) continue;
+      const px = rk.x - u.x, py = rk.y - u.y, al = px * ux + py * uy;
+      if (al < -rk.r || al > len) continue;
+      if (Math.abs(px * uy - py * ux) > rk.r) continue;
+      if (al < bd) { bd = al; b = rk; }
+    }
+    return b;
+  }
+  moveTo(u, tx, ty, step) {
+    const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy); if (d < 1e-6) return;
+    const s = Math.min(step, d); let nx = u.x + dx / d * s, ny = u.y + dy / d * s;
+    for (const rk of this.rocks) {
+      if (rk.hp <= 0 || rk.team === u.team) continue;
+      const dn = Math.hypot(nx - rk.x, ny - rk.y);
+      if (dn < rk.r + 0.3 && dn < Math.hypot(u.x - rk.x, u.y - rk.y)) { nx = u.x; ny = u.y; break; }
+    }
+    u.x = Math.max(0.4, Math.min(FW - 0.4, nx)); u.y = Math.max(0.4, Math.min(FH - 0.4, ny));
+  }
+  approach(u, e, want, step) {
+    const dx = u.x - e.x, dy = u.y - e.y, d = Math.hypot(dx, dy); if (d < 1e-6) return;
+    this.moveTo(u, e.x + dx / d * want, e.y + dy / d * want, step);
+  }
+  guardAct(u, an, fwd, dt) {
+      if (u.crystal) {
+        // 守備×3：バリアはかけない。決まった間隔で、敵が固まっている所へクリスタルを落とす
+        if (an) this.moveTo(u, an.x - fwd * 2, an.y, u.v * dt);
+        u.gcd = Math.max(0, u.gcd - dt);
+        if (u.gcd > 0 || this.rocks.some(rk => rk.taunt && rk.by === u && rk.hp > 0) || this.pending.some(p => p.by === u)) return;
+        let best = null, bc = 0;
+        for (const e of this.U) if (e.alive && e.team !== u.team && dist(e, u) <= u.reach) { let c = 0; for (const o of this.U) if (o.alive && o.team !== u.team && dist(o, e) <= 1.5) c++; if (c > bc) { bc = c; best = e; } }
+        if (!best) return;
+        u.gcd = u.gInterval;
+        const cx = best.x, cy = best.y, team = u.team;
+        this.addFx({ type: 'tele', x: cx, y: cy, r: 1, dur: 0.8, col: 'r' });
+        this.pending.push({ by: u, at: this.t + 0.8, fn: () => {
+          this.addFx({ type: 'blast', x: cx, y: cy, r: 1, dur: 0.5, col: 'r' });
+          this.rocks.push({ isRock: true, taunt: true, by: u, team, owner: null, r: 0.6, hp: 300, maxHp: 300, x: cx, y: cy, tr: u.tauntR, dodge: u.rockDodge || 0, shards: u.shards || 0 });
+        } });
+        return;
+      }
+      // バリアのない味方を探して回る（自分は最後）
+      u.gcd = Math.max(0, u.gcd - dt);
+      let tg = null, bd = 1e9;
+      for (const a of this.U) {
+        if (!a.alive || a.team !== u.team || a.shield > 0 || a.isBase) continue;
+        const d = dist(a, u) + (a === u ? 100 : 0);
+        if (d < bd) { bd = d; tg = a; }
+      }
+      if (!tg) { if (an) this.moveTo(u, an.x - fwd * 2, an.y, u.v * dt); return; }
+      if (tg !== u && dist(tg, u) > u.reach - 0.3) this.approach(u, tg, u.reach - 0.3, u.v * dt);
+      if (u.gcd > 0 || dist(tg, u) > u.reach) return;
+      const give = a => { a.shield = u.hits; a.shieldMax = u.hits; a.shieldKb = !!u.kbBreak || (u.role === 'r' && u.n >= 2); a.shieldRegen = u.regen || 0; a.shieldThorn = 0; a.shieldHard = false; a.shieldKbHit = 0; };
+      give(tg); u.gcd = u.gInterval;
+      if (u.chain) { let cur = tg; for (let i = 0; i < u.chain; i++) { let nx = null, nd = 2.5; for (const a of this.U) if (a.alive && a.team === u.team && !(a.shield > 0)) { const dd = dist(a, cur); if (dd <= nd) { nd = dd; nx = a; } } if (!nx) break; give(nx); this.addFx({ type: 'beam', x1: cur.x, y1: cur.y, x2: nx.x, y2: nx.y, col: 'r', dur: 0.5 }); this.addFx({ type: 'ring', x: nx.x, y: nx.y, r: 0.9, col: 'r', dur: 0.6 }); cur = nx; } }
+      if (u.area) { this.addFx({ type: 'ring', x: tg.x, y: tg.y, r: u.area, col: 'r', dur: 0.7 }); for (const a of this.U) if (a.alive && a.team === u.team && a !== tg && !(a.shield > 0) && dist(a, tg) <= u.area) give(a); }
+      this.addFx({ type: 'beam', x1: u.x, y1: u.y, x2: tg.x, y2: tg.y, col: 'r', dur: 0.5 });
+      this.addFx({ type: 'ring', x: tg.x, y: tg.y, r: 0.9, col: 'r', dur: 0.6 });
+      return;
+  }
+  rebar(u) {
+    // 攻撃のかわりに、自分のバリアを張り直す
+    if (!u.selfBar || u.shield >= u.selfBar.hits || Math.random() >= u.selfBar.p) return false;
+    setSelfBar(u); this.addFx({ type: 'ring', x: u.x, y: u.y, r: 0.9, col: 'r', dur: 0.6 }); this.addFx({ type: 'num', x: u.x, y: u.y - 0.9, text: '張り直し', col: 'r', dur: 1.0 });
+    return true;
+  }
+  drain(u, dealt) {
+    // 与えたダメージの一部で回復する（自分、または近くの一番弱った味方）
+    if (!u.absorb || dealt <= 0 || !u.alive) return;
+    let who = u;
+    if (u.absorbAlly) { let br = 2; for (const a of this.U) if (a.alive && a.team === u.team && dist(a, u) <= 3) { const r = a.hp / a.maxHp; if (r < br) { br = r; who = a; } } }
+    const a = Math.round(dealt * u.absorb); who.hp = Math.min(who.maxHp, who.hp + a);
+    if (who !== u) this.addFx({ type: 'beam', x1: u.x, y1: u.y, x2: who.x, y2: who.y, col: 'h', dur: 0.4 });
+    this.addFx({ type: 'num', x: who.x, y: who.y - 0.9, text: '+' + a, col: 'h', dur: 0.9 });
+  }
+  act(u, dt) {
+    const fwd = u.team === 0 ? 1 : -1;
+    if (!u.attacker) {
+      let an = null, ad = 1e9;
+      for (const a of this.U) if (a.alive && a.team === u.team && a.attacker) { const d = dist(a, u); if (d < ad) { ad = d; an = a; } }
+      if (an && !u.guard) this.moveTo(u, an.x - fwd * 2, an.y, u.v * dt);
+      if (u.guard) { this.guardAct(u, an, fwd, dt); if (!u.heal) return; }
+      u.cd = Math.max(0, u.cd - dt); if (u.cd > 0) return;
+      if (u.n === 3) {
+        let dead = null;
+        for (const p of this.U) if (!p.alive && p.team === u.team && this.t - p.deadT <= 10 && dist(p, u) <= u.reach && (!dead || p.deadT > dead.deadT)) dead = p;
+        if (dead) {
+          u.cd = u.interval;
+          const isDead = p => !p.alive && p.team === u.team && p.deadT >= 0 && this.t - p.deadT <= 10;
+          const rev = (p, fr) => {
+            this.addFx({ type: 'beam', x1: fr.x, y1: fr.y, x2: p.x, y2: p.y, col: 'h', dur: 0.4 });
+            if (Math.random() < 0.30) { p.alive = true; p.shield = 0; p.hp = p.maxHp * 0.5; p.deadT = -1; p.cd = 1; this.addFx({ type: 'ring', x: p.x, y: p.y, r: 1.2, col: 'h', dur: 0.9 }); this.addFx({ type: 'num', x: p.x, y: p.y - 0.6, text: '蘇生', col: 'h', dur: 1.4 }); }
+            else this.addFx({ type: 'num', x: p.x, y: p.y - 0.5, text: 'はずれ', col: 'muted', dur: 0.8 });
+          };
+          const others = this.U.filter(p => p !== dead && isDead(p));
+          rev(dead, u);
+          if (u.area) { this.addFx({ type: 'blast', x: dead.x, y: dead.y, r: u.area, dur: 0.6, col: 'h', flat: true }); for (const p of others) if (dist(p, dead) <= u.area) rev(p, dead); }
+          if (u.chain) { const seen = new Set([dead]); let cur = dead; for (let i = 0; i < u.chain; i++) { let nx = null, nd = 2.5; for (const p of others) if (!seen.has(p)) { const dd = dist(p, cur); if (dd <= nd) { nd = dd; nx = p; } } if (!nx) break; seen.add(nx); rev(nx, cur); cur = nx; } }
+          return;
+        }
+      }
+      let best = null, br = 1;
+      for (const a of this.U) if (a.alive && a.team === u.team && a.hp < a.maxHp && dist(a, u) <= u.reach) { const r = a.hp / a.maxHp; if (r < br) { br = r; best = a; } }
+      if (best) {
+        best.hp = Math.min(best.maxHp, best.hp + u.heal); u.cd = u.interval;
+        if (u.grantBar && !(best.shield > 0)) { best.shield = u.grantBar; best.shieldMax = u.grantBar; best.shieldKb = false; best.shieldRegen = 0; best.shieldThorn = 0; best.shieldHard = false; best.shieldKbHit = 0; }
+        this.addFx({ type: 'beam', x1: u.x, y1: u.y, x2: best.x, y2: best.y, col: 'h', dur: 0.4 });
+        this.addFx({ type: 'num', x: best.x, y: best.y - 0.5, text: '+' + u.heal, col: 'h', dur: 0.9 });
+        if (u.chain) { const seen = new Set([best]); let cur = best, pw = u.heal; for (let i = 0; i < u.chain; i++) { let nx = null, nd = 2.5; for (const a of this.U) if (a.alive && a.team === u.team && !seen.has(a) && a.hp < a.maxHp) { const dd = dist(a, cur); if (dd <= nd) { nd = dd; nx = a; } } if (!nx) break; pw = Math.round(pw * 0.5); seen.add(nx); nx.hp = Math.min(nx.maxHp, nx.hp + pw); this.addFx({ type: 'beam', x1: cur.x, y1: cur.y, x2: nx.x, y2: nx.y, col: 'h', dur: 0.5 }); this.addFx({ type: 'num', x: nx.x, y: nx.y - 0.5, text: '+' + pw, col: 'h', dur: 0.9 }); cur = nx; } }
+        if (u.area) { this.addFx({ type: 'blast', x: best.x, y: best.y, r: u.area, dur: 0.6, col: 'h', flat: true }); for (const a of this.U) if (a.alive && a.team === u.team && a !== best && a.hp < a.maxHp && dist(a, best) <= u.area) { a.hp = Math.min(a.maxHp, a.hp + u.heal); this.addFx({ type: 'num', x: a.x, y: a.y - 0.5, text: '+' + u.heal, col: 'h', dur: 0.9 }); } }
+      }
+      return;
+    }
+    const e = this.nearest(u); if (!e) return;
+    u.cd = Math.max(0, u.cd - dt);
+    if (u.big) {
+      const close = this.nearest(u, x => dist(x, u) < u.minR);
+      const tgt = this.nearest(u, x => { const d = dist(x, u); return d >= u.minR && d <= u.reach; });
+      if (close) { const d = dist(close, u) || 1; this.moveTo(u, u.x + (u.x - close.x) / d, u.y + (u.y - close.y) / d, u.v * 0.5 * dt); }
+      else if (!tgt) this.approach(u, e, u.reach, u.v * dt);
+      if (u.cd > 0 || !tgt) return;
+      this.bigDrop(u, tgt.x, tgt.y, u.dmg, u.chain || 0, new Set());
+      u.cd = u.interval; return;
+    }
+    if (u.slam) {
+      // クリスタルをまとって体当たり：触れている敵全員に当たる
+      if (dist(e, u) > 0.5) this.approach(u, e, 0.5, u.v * dt);
+      if (u.cd > 0 || !this.U.some(x => x.alive && x.team !== u.team && dist(x, u) <= 1.2)) return;
+      u.cd = u.interval;
+      if (this.rebar(u)) return;
+      this.addFx({ type: 'ring', x: u.x, y: u.y, r: 1.2, col: 'p', dur: 0.4 });
+      let dealt = 0;
+      for (const x of this.U) if (x.alive && x.team !== u.team && dist(x, u) <= 1.2) dealt += this.hurt(x, u.dmg, u);
+      this.drain(u, dealt);
+      return;
+    }
+    if (u.lob) {
+      // 空からクリスタルを落とす：途中のものには当たらない。落ちたクリスタルは小さなおとりになる
+      if (dist(e, u) > u.reach) this.approach(u, e, u.reach, u.v * dt);
+      if (u.cd > 0 || dist(e, u) > u.reach + 1e-6) return;
+      u.cd = u.interval;
+      if (u.mist) {
+        let low = null;
+        for (const a of this.U) if (a.alive && a.team === u.team && a.hp <= a.maxHp * 0.5 && (!low || a.hp / a.maxHp < low.hp / low.maxHp)) low = a;
+        if (low) {
+          this.addFx({ type: 'blast', x: low.x, y: low.y, r: 1.5, dur: 0.6, col: 'h', flat: true });
+          for (const a of this.U) if (a.alive && a.team === u.team && dist(a, low) <= 1.5) { a.hp = Math.min(a.maxHp, a.hp + u.heal); this.addFx({ type: 'num', x: a.x, y: a.y - 0.9, text: '+' + u.heal, col: 'h', dur: 0.9 }); }
+        }
+      }
+      const cx = e.x, cy = e.y, team = u.team, L = u.lob;
+      this.addFx({ type: 'tele', x: cx, y: cy, r: L.r, dur: 0.7, col: 'r' });
+      this.pending.push({ at: this.t + 0.7, fn: () => {
+        this.addFx({ type: 'blast', x: cx, y: cy, r: L.r, dur: 0.5, col: 'r' });
+        for (const x of this.U) if (x.alive && x.team !== team && Math.hypot(x.x - cx, x.y - cy) <= L.r) this.hurt(x, u.dmg, u);
+        for (const rk of this.rocks) if (rk.by === u) rk.hp = 0;
+        this.rocks.push({ isRock: true, taunt: true, by: u, team, owner: null, r: 0.45, hp: L.crystal, maxHp: L.crystal, x: cx, y: cy });
+      } });
+      return;
+    }
+    const tr = this.rocks.find(rk => rk.taunt && rk.hp > 0 && rk.team !== u.team && dist(rk, u) <= (rk.tr || 2.5));
+    const br = tr || this.blocking(u, e), tg = br || e;
+    const reach = u.reach + (tg.isRock ? tg.r : 0);
+    let d = dist(tg, u);
+    if (d > reach) { this.approach(u, tg, reach, u.v * dt); d = dist(tg, u); }
+    if (u.cd > 0 || d > reach + 1e-6) return;
+    u.cd = u.interval;
+    if (this.rebar(u)) return;
+    let dealt = 0; const hitSet = new Set([tg]);
+    if (u.role === 'm' || u.magic) {
+      const ux = (tg.x - u.x) / (d || 1), uy = (tg.y - u.y) / (d || 1);
+      const end = tg.isRock ? d : u.reach;
+      if (u.fan) this.addFx({ type: 'fan', x: u.x, y: u.y, ang: Math.atan2(uy, ux), half: u.fan / 2, r: u.reach, col: 'm', dur: 0.5 });
+      else this.addFx({ type: 'bolt', x1: u.x, y1: u.y, x2: u.x + ux * end, y2: u.y + uy * end, dur: 0.45 });
+      dealt += this.hurt(tg, u.dmg * fall(d), u);
+      if (!tg.isRock) for (const x of this.U) {
+        if (!x.alive || x.team === u.team || x === tg) continue;
+        const px = x.x - u.x, py = x.y - u.y, al = px * ux + py * uy;
+        if (u.fan) { if (!inFanBody(px, py, ux, uy, u.fan / 2, u.reach)) continue; }
+        else if (al < 0 || al > u.reach || Math.abs(px * uy - py * ux) > LINE_HALF) continue;
+        hitSet.add(x); dealt += this.hurt(x, u.dmg * fall(al), u);
+      }
+    } else {
+      this.addFx({ type: 'slash', x1: u.x, y1: u.y, x2: tg.x, y2: tg.y, col: u.role === 'e' ? 'enemy' : 'p', dur: 0.3 });
+      dealt += this.hurt(tg, u.dmg * fall(d), u);
+      if (u.fan && !tg.isRock && d > 1e-6) {
+        const ux = (tg.x - u.x) / d, uy = (tg.y - u.y) / d, fr = u.reach + 0.4;
+        this.addFx({ type: 'fan', x: u.x, y: u.y, ang: Math.atan2(uy, ux), half: u.fan / 2, r: fr, col: 'p', dur: 0.4 });
+        const inFan = this.U.filter(x => { if (!x.alive || x.team === u.team) return false; return inFanBody(x.x - u.x, x.y - u.y, ux, uy, u.fan / 2, fr); });
+        for (const x of inFan) {
+          if (x === tg) continue;
+          const px = x.x - u.x, py = x.y - u.y, dd = Math.hypot(px, py);
+          // 物理は貫通しない：ほかの敵の後ろに隠れた敵には当たらない
+          if (!u.pierceMelee && this.U.some(y => { if (y === x || !y.alive || y.team === u.team) return false; const qx = y.x - u.x, qy = y.y - u.y, al = (qx * px + qy * py) / (dd || 1); return al > 0 && al < dd && Math.abs(qx * py - qy * px) / (dd || 1) <= 0.45; })) continue;
+          hitSet.add(x); dealt += this.hurt(x, u.dmg * fall(dd), u);
+        }
+      }
+      if (u.pierceMelee && !u.fan && !tg.isRock && d > 1e-6) {
+        const ux = (tg.x - u.x) / d, uy = (tg.y - u.y) / d;
+        this.addFx({ type: 'bolt', x1: u.x, y1: u.y, x2: u.x + ux * u.reach, y2: u.y + uy * u.reach, dur: 0.35, col: 'p' });
+        for (const x of this.U) {
+          if (!x.alive || x.team === u.team || x === tg) continue;
+          const px = x.x - u.x, py = x.y - u.y, al = px * ux + py * uy;
+          if (al < 0 || al > u.reach || Math.abs(px * uy - py * ux) > LINE_HALF) continue;
+          hitSet.add(x); dealt += this.hurt(x, u.dmg * fall(al), u);
+        }
+      }
+    }
+    let exC = tg, exM = 1;
+    if (u.chain && !tg.isRock) {
+      // 連鎖：当てた相手から、近くの別の敵へ飛び移る
+      const seen = hitSet; let cur = tg, pw = u.dmg;
+      for (let i = 0; i < u.chain; i++) {
+        let nx = null, nd = 2.5; for (const x of this.U) if (x.alive && x.team !== u.team && !seen.has(x)) { const dd = dist(x, cur); if (dd <= nd) { nd = dd; nx = x; } }
+        if (!nx) break; pw *= 0.5; seen.add(nx);
+        this.addFx({ type: 'beam', x1: cur.x, y1: cur.y, x2: nx.x, y2: nx.y, col: u.role === 'm' ? 'm' : 'p', dur: 0.5 });
+        dealt += this.hurt(nx, pw, u); cur = nx;
+      }
+      // 連鎖したら、爆発は最後に当たった敵のまわりで起き、ダメージは倍
+      if (cur !== tg) { exC = cur; exM = 2; }
+    }
+    if (u.expl && !tg.isRock) {
+      const er = u.explR || 1;
+      this.addFx({ type: 'blast', x: exC.x, y: exC.y, r: er, dur: exM > 1 ? 0.7 : 0.4, col: 'm', flat: true });
+      for (const x of this.U) if (x.alive && x.team !== u.team && x !== exC && dist(x, exC) <= er) dealt += this.hurt(x, u.dmg * u.expl * exM, u);
+    }
+    this.drain(u, dealt);
+  }
+  step(dt) {
+    this.t += dt;
+    for (let i = this.pending.length - 1; i >= 0; i--) if (this.pending[i].at <= this.t) { const p = this.pending.splice(i, 1)[0]; p.fn(); }
+    for (const u of this.U) if (u.alive) {
+      if (u.kb > 0) { const d = Math.min(u.kb, 12 * dt); u.kb -= d; u.x = Math.max(0.4, Math.min(FW - 0.4, u.x + (u.team === 1 ? d : -d))); continue; }
+      if (!u.isBase) this.act(u, dt);
+    }
+    for (const u of this.U) if (u.alive && u.shield > 0 && u.shieldRegen) u.hp = Math.min(u.maxHp, u.hp + u.shieldRegen * dt);
+    for (let i = 0; i < this.U.length; i++) for (let j = i + 1; j < this.U.length; j++) {
+      const a = this.U[i], b = this.U[j]; if (!a.alive || !b.alive || a.team !== b.team) continue;
+      let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy); if (d >= 0.8) continue;
+      if (d < 1e-6) { dx = 0; dy = 1; } else { dx /= d; dy /= d; }
+      const p = (0.8 - d) * 0.25; a.x -= dx * p; a.y -= dy * p; b.x += dx * p; b.y += dy * p;
+    }
+    for (const rk of this.rocks) if (rk.hp <= 0 && rk.shards && !rk.burst) { rk.burst = true; this.shatter(rk); }
+    this.rocks = this.rocks.filter(rk => rk.hp > 0);
+    this.fx = this.fx.filter(f => this.t - f.t0 < f.dur);
+  }
+}
+
+
+// ---- 書いた形を読み取る（一筆書き。向きを見る） ----
+const SHAPES = (() => {
+  const circ = []; for (let i = 0; i <= 32; i++) { const a = -Math.PI / 2 + i / 32 * 2 * Math.PI; circ.push([0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a)]); }
+  const spir = []; for (let i = 0; i <= 48; i++) { const q = i / 48, a = q * 3.5 * Math.PI, r = 0.08 + 0.42 * q; spir.push([0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)]); }
+  return {
+    p: { ja: '物理', form: '三角', closed: true, pts: [[0.5, 0], [1, 1], [0, 1], [0.5, 0]] },
+    m: { ja: '魔法', form: '逆三角', closed: true, pts: [[0, 0], [1, 0], [0.5, 1], [0, 0]] },
+    h: { ja: '回復', form: '丸', closed: true, pts: circ },
+    r: { ja: '守備', form: 'ひし形', closed: true, pts: [[0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5], [0.5, 0]] },
+    rs: { ja: '射程', form: '縦棒', pts: [[0.5, 0], [0.5, 1]], special: true },
+    ra: { ja: '範囲', form: '谷', pts: [[0, 0], [0.5, 1], [1, 0]] },
+    rf: { ja: '設置', form: '出っ張り', pts: [[0, 0.6], [0.28, 0.6], [0.28, 0], [0.72, 0], [0.72, 0.6], [1, 0.6]] },
+    fk: { ja: '回避', form: 'S字', pts: [[1, 0.1], [0.6, 0], [0.25, 0.12], [0.2, 0.35], [0.5, 0.5], [0.8, 0.65], [0.75, 0.88], [0.4, 1], [0, 0.9]] },
+    fc: { ja: '連鎖', form: '稲妻', pts: [[0, 0], [1, 0], [0, 1], [1, 1]] },
+    fa: { ja: '加速', form: 'うずまき', pts: spir, special: true },
+  };
+})();
+const RN = 40; let CORNER = 0.44;
+function plen(p) { let s = 0; for (let i = 1; i < p.length; i++) s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return s; }
+function resample(p, n) {
+  const L = plen(p), I = L / (n - 1), out = [p[0].slice()]; let D = 0, prev = p[0].slice();
+  for (let i = 1; i < p.length; i++) { let cur = p[i], d = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
+    while (D + d >= I && d > 0) { const t = (I - D) / d, q = [prev[0] + t * (cur[0] - prev[0]), prev[1] + t * (cur[1] - prev[1])]; out.push(q); prev = q; d = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]); D = 0; }
+    D += d; prev = cur.slice(); }
+  while (out.length < n) out.push(p[p.length - 1].slice());
+  return out.slice(0, n);
+}
+function norm(p) {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, cx = 0, cy = 0;
+  for (const q of p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); cx += q[0]; cy += q[1]; }
+  cx /= p.length; cy /= p.length; const s = Math.max(x1 - x0, y1 - y0) || 1;
+  return p.map(q => [(q[0] - cx) / s, (q[1] - cy) / s]);
+}
+const TEMPL = [];
+for (const k in SHAPES) { const S = SHAPES[k]; if (S.special) continue;
+  const base = resample(S.pts, RN), vars = [];
+  if (S.closed) { const ring = base.slice(0, RN - 1); for (let o = 0; o < ring.length; o += 3) { const r = ring.slice(o).concat(ring.slice(0, o)); r.push(r[0]); vars.push(r); vars.push(r.slice().reverse()); } }
+  else { vars.push(base); vars.push(base.slice().reverse()); }
+  for (const v of vars) TEMPL.push({ k, closed: !!S.closed, pts: norm(resample(v, RN)) }); }
+function recognize(raw) {
+  if (raw.length < 4) return null;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const q of raw) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+  const size = Math.max(x1 - x0, y1 - y0), L = plen(raw); if (size < 18) return null;
+  const a = raw[0], b = raw[raw.length - 1], ends = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  // まっすぐな線：縦なら射程
+  if (ends / L > 0.8 && (y1 - y0) > 1.6 * (x1 - x0)) return { k: 'rs', score: 0 };
+  if (ends / L > 0.9) return null;
+  const p = resample(raw, RN);
+  // 回った角度の合計：1周半をこえたら、うずまき
+  let turn = 0; for (let i = 2; i < RN; i++) { let d = Math.atan2(p[i][1] - p[i - 1][1], p[i][0] - p[i - 1][0]) - Math.atan2(p[i - 1][1] - p[i - 2][1], p[i - 1][0] - p[i - 2][0]); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; turn += d; }
+  if (Math.abs(turn) > 2.6 * Math.PI) return { k: 'fa', score: 0 };
+  const n = norm(p), closed = ends / size < 0.3; let best = null, bs = 1e9, second = 1e9, sk = null;
+  for (const t of TEMPL) { let s = 0; for (let i = 0; i < RN; i++) s += Math.hypot(n[i][0] - t.pts[i][0], n[i][1] - t.pts[i][1]); s /= RN; if (t.closed !== closed) s += 0.1;
+    if (s < bs) { if (best && best.k !== t.k) { second = bs; sk = best.k; } bs = s; best = t; } else if (t.k !== best.k && s < second) { second = s; sk = t.k; } }
+  if (bs > 0.2) return null;
+  if (best.k === 'h' || best.k === 'r') {
+    // 丸とひし形：角があるかどうかで決める（曲がりが数か所に集まっていれば、ひし形）
+    const q = resample(raw, 48), sm = q.map((v, i) => { const a = q[Math.max(0, i - 1)], c = q[Math.min(47, i + 1)]; return [(a[0] + v[0] + c[0]) / 3, (a[1] + v[1] + c[1]) / 3]; }), tv = [];
+    for (let i = 2; i < 48; i++) { let d = Math.atan2(sm[i][1] - sm[i - 1][1], sm[i][0] - sm[i - 1][0]) - Math.atan2(sm[i - 1][1] - sm[i - 2][1], sm[i - 1][0] - sm[i - 2][0]); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; tv.push(Math.abs(d)); }
+    const tot = tv.reduce((x, y) => x + y, 0) || 1, top = tv.slice().sort((x, y) => y - x).slice(0, 8).reduce((x, y) => x + y, 0);
+    return { k: top / tot > CORNER ? 'r' : 'h', score: bs, corner: top / tot };
+  }
+  return { k: best.k, score: bs, second, sk };
+}
+
+// ---- ここから遊びの部分 ----
+const P = {"atk":{"p":56,"m":60,"h":35,"r":5},"hp":{"p":1000,"m":600,"h":800,"r":1500},"int":{"p":[8,7,6],"h":[10,8,6],"m":[15,13,11],"r":[13,11,9]},"barFront":3.204028803782707,"barBack":1.6020144018913536,"barGive":1.2015108014185154,"big":0.8028000000000001,"regen":15,"healMul":2.5937424601000023,"pierce":1}, AMT = 3.63;
+const POW = {}; for (const t in BON) { POW[t] = BON[t][1]; BON[t][1] = 0; }
+const ACT = ['p', 'm', 'h', 'r'], MODK = ['rs', 'ra', 'rf', 'fk', 'fc', 'fa'];
+const COST = k => ACT.includes(k) ? 10 : 3;
+const BASE_HP = 12000, INK_MAX = 100, INK_RATE = 2, ZONE = FW * 0.42;
+function kindOf(acts) {
+  const cnt = { p: 0, m: 0, h: 0, r: 0 }; acts.forEach(a => cnt[a]++);
+  const types = ACT.filter(a => cnt[a]);
+  if (types.length === 1) return { role: types[0], n: cnt[types[0]], cs: acts.slice() };
+  const key = acts.slice().sort().join('');
+  for (const k of PAIRS.concat(TRIPLES, THREES)) if (KIND[k].cs.slice().sort().join('') === key) return { role: k, n: 1, cs: KIND[k].cs };
+  return null;
+}
+function applyP(u, k) {
+  const cnt = { p: 0, m: 0, h: 0, r: 0 }; for (const c of k.cs) cnt[c]++;
+  let atk = 0, hp = 0, is = 0, kn = 0;
+  for (const c of 'pmhr') if (cnt[c]) { atk += cnt[c] * P.atk[c]; hp += cnt[c] * P.hp[c]; is += P.int[c][cnt[c] - 1]; kn++; }
+  u.maxHp = hp; u.hp = hp;
+  if (u.dmg) u.dmg = u.big ? 3 * P.atk.m * 1.2 * P.big : atk * 1.2;
+  if (u.heal) u.heal = atk * 0.72 * P.healMul;
+  if (u.absorb) u.absorb *= P.healMul;
+  if (u.interval) u.interval = (!u.attacker && u.heal) ? P.int.h[cnt.h - 1] : is / kn;
+  if (u.gInterval) u.gInterval = u.crystal ? 12 : k.role === 'r' ? P.int.r[k.n - 1] : u.gInterval * P.int.r[0] / 13;
+  if (u.regen) u.regen = P.regen * P.healMul;
+  if (u.hits) u.hits = Math.max(1, Math.round(P.barGive));
+  if (u.selfBar) { u.selfBar.hits = Math.max(1, Math.round(u.selfBar.hits >= 6 ? P.barFront : P.barBack)); u.shield = u.selfBar.hits; u.shieldMax = u.shield; }
+}
+function makeUnit(sig, team, x, y) {
+  const k = kindOf(sig.filter(s => ACT.includes(s))), u = mk(k.role, k.n, team, x, y, false);
+  applyP(u, k);
+  if (u.dmg) u.dmg *= AMT; if (u.heal) u.heal *= AMT; if (u.regen) u.regen *= AMT;
+  const m = {}; for (const s of sig) if (MODK.includes(s)) m[s] = (m[s] || 0) + 1;
+  for (const t of MODK.filter(x => x !== 'rf').concat('rf')) { const c = m[t]; if (!c) continue;
+    const pw = POW[t] * c; if (u.dmg) u.dmg += pw * 1.2 * AMT; else if (u.heal) u.heal += pw * 0.72 * P.healMul * AMT;
+    ritsu(u, t, c); }
+  if (u.dmg) u.dmg = Math.round(u.dmg); if (u.heal) u.heal = Math.round(u.heal);
+  u.sig = sig.slice(); u.mods = m; return u;
+}
+class Game extends Scene { constructor() { super('__none__'); } reset() { this.t = 0; this.rocks = []; this.fx = []; this.pending = []; this.endT = -1; this.msg = ''; this.U = []; } }
+
+const G = { game: null, bases: [], ink: [INK_MAX, INK_MAX], card: [], over: 0, speed: 1, paused: false, level: 1, ai: { plan: null, wait: 2 }, msg: '', msgT: 0 };
+function newGame() {
+  G.game = new Game(); G.ink = [INK_MAX, INK_MAX]; G.card = []; G.over = 0; G.ai = { plan: null, wait: 3 };
+  G.bases = [0, 1].map(team => ({ id: ID++, role: 'base', isBase: true, team, x: team ? FW - 1.3 : 1.3, y: FH / 2, bx: team ? FW - 1.3 : 1.3, by: FH / 2, alive: true, maxHp: BASE_HP, hp: BASE_HP, fixed: true, attacker: false, reach: 0, v: 0, cd: 0, gcd: 0, deadT: -1, sig: [] }));
+  G.game.U.push(...G.bases); say('印を書いて、式神を呼びましょう'); syncCard();
+}
+function say(t) { G.msg = t; G.msgT = performance.now(); const el = document.getElementById('msg'); if (el) el.textContent = t; }
+const cardCost = c => c.reduce((a, k) => a + COST(k), 0);
+const hasAct = c => c.some(k => ACT.includes(k));
+function addSigil(k) {
+  if (G.over) return;
+  if (G.card.length >= 3) return say('札はいっぱいです（印は3個まで）。場に置くか、消してください');
+  if (cardCost(G.card) + COST(k) > G.ink[0]) return say('墨が足りません（' + SHAPES[k].ja + 'は' + COST(k) + '墨）');
+  G.card.push(k); say(SHAPES[k].ja + 'を書きました'); syncCard();
+}
+function tryPlace(x, y) {
+  if (G.over || !G.card.length) return false;
+  const c = G.card, cost = cardCost(c);
+  if (cost > G.ink[0]) { say('墨が足りません'); return false; }
+  if (hasAct(c)) {
+    if (x > ZONE) { say('自分の陣地（左の色のついた所）に置いてください'); return false; }
+    G.game.U.push(makeUnit(c, 0, Math.max(0.6, x), Math.max(0.6, Math.min(FH - 0.6, y))));
+    say(KIND[kindOf(c.filter(s => ACT.includes(s))).role].ja + 'の式神を呼びました');
+  } else {
+    let best = null, bd = 1.3; for (const u of G.game.U) if (u.alive && u.team === 0 && !u.isBase) { const d = Math.hypot(u.x - x, u.y - y); if (d < bd) { bd = d; best = u; } }
+    if (!best) { say('加護の札です。味方の式神の上に置いてください'); return false; }
+    if (best.kago) { say('この式神には、もう加護がついています（1体に1枚まで）'); return false; }
+    if (best.sig.length + c.length > 6) { say('印は1体に6個までです'); return false; }
+    kago(best, c); say('加護をつけました');
+  }
+  G.ink[0] -= cost; G.card = []; syncCard(); return true;
+}
+function kago(u, c) {
+  const f = makeUnit(u.sig.concat(c), u.team, u.x, u.y), ratio = u.hp / u.maxHp, keep = { id: u.id, x: u.x, y: u.y, cd: Math.min(u.cd, f.interval || 99), gcd: Math.min(u.gcd, f.gInterval || 99), kb: u.kb, kbImm: u.kbImm, alive: u.alive, deadT: u.deadT, rcd: u.rcd };
+  const sh = u.shield > 0 ? { shield: u.shield, shieldMax: u.shieldMax, shieldKb: u.shieldKb, shieldRegen: u.shieldRegen, shieldThorn: u.shieldThorn, shieldHard: u.shieldHard, shieldKbHit: u.shieldKbHit } : null;
+  Object.assign(u, f, keep); if (sh) Object.assign(u, sh); u.hp = Math.max(1, Math.round(u.maxHp * ratio)); u.kago = true;
+}
+// 相手（コンピューター）
+function aiPlan() {
+  const mine = G.game.U.filter(u => u.alive && u.team === 1 && !u.isBase), atk = mine.filter(u => u.attacker).length;
+  const pick = w => { let x = Math.random(), i = 0; while (x > w[i][1]) { x -= w[i][1]; i++; } return w[i][0]; };
+  const free = mine.filter(u => !u.kago && u.sig.length <= 4);
+  if (free.length && Math.random() < 0.18) { const n = 1 + Math.floor(Math.random() * 2), c = []; const t = MODK[Math.floor(Math.random() * 6)]; for (let i = 0; i < n; i++) c.push(Math.random() < 0.7 ? t : MODK[Math.floor(Math.random() * 6)]); return { c, to: free[Math.floor(Math.random() * free.length)] }; }
+  for (let tries = 0; tries < 20; tries++) {
+    const n = pick([[1, 0.25], [2, 0.4], [3, 0.35]]), c = [];
+    const na = n === 1 ? 1 : Math.random() < 0.35 ? n - 1 : n;
+    for (let i = 0; i < na; i++) c.push(pick([['p', 0.36], ['m', 0.3], ['h', 0.14], ['r', 0.2]]));
+    for (let i = na; i < n; i++) c.push(MODK[Math.floor(Math.random() * 6)]);
+    const k = kindOf(c.filter(s => ACT.includes(s))); if (!k) continue;
+    const isAtk = c.includes('p') || c.includes('m');
+    if (!isAtk && atk < 2) continue;
+    return { c };
+  }
+  return { c: ['p'] };
+}
+function aiStep(dt) {
+  const a = G.ai; a.wait -= dt; if (a.wait > 0) return;
+  if (!a.plan) a.plan = aiPlan();
+  const cost = cardCost(a.plan.c); if (G.ink[1] < cost) return;
+  if (a.plan.to) { const u = a.plan.to; if (u.alive && !u.kago && u.sig.length + a.plan.c.length <= 6) { kago(u, a.plan.c); G.ink[1] -= cost; } }
+  else { const u = makeUnit(a.plan.c, 1, 0, 0); const back = !u.attacker ? 2.2 : u.reach > 1 ? 4 : 6.5; u.x = FW - back - Math.random() * 2; u.y = 1 + Math.random() * (FH - 2); G.game.U.push(u); G.ink[1] -= cost; }
+  a.plan = null; a.wait = [2.5, 1.2, 0.4][G.level] + Math.random() * 1.5;
+}
+function tick(dt) {
+  if (G.over) return;
+  const hp = G.bases.map(b => b.hp);
+  G.game.step(dt);
+  G.bases.forEach((b, i) => { if (b.hp > hp[i]) b.hp = hp[i]; b.shield = 0; b.x = b.bx; b.y = b.by; b.kb = 0; });
+  G.game.U = G.game.U.filter(u => u.isBase || u.alive || G.game.t - u.deadT <= 10);
+  G.ink[0] = Math.min(INK_MAX, G.ink[0] + INK_RATE * dt);
+  G.ink[1] = Math.min(INK_MAX, G.ink[1] + INK_RATE * [0.75, 1, 1.3][G.level] * dt);
+  aiStep(dt);
+  if (!G.bases[1].alive || G.bases[1].hp <= 0) { G.over = 1; say('勝ち！相手の本丸を壊しました'); }
+  else if (!G.bases[0].alive || G.bases[0].hp <= 0) { G.over = 2; say('負け…自分の本丸が壊されました'); }
+}
+
+// ---- 表示 ----
+let C = {};
+function readColors() { const cs = getComputedStyle(document.documentElement), g = n => cs.getPropertyValue(n).trim(); C = { ink: g('--ink'), muted: g('--muted'), grid: g('--grid'), enemy: g('--enemy'), panel: g('--panel'), accent: g('--accent'), field: g('--field'), p: g('--c-p'), m: g('--c-m'), h: g('--c-h'), r: g('--c-r') }; }
+const MODCH = { rs: '射', ra: '範', rf: '設', fk: '避', fc: '鎖', fa: '速' };
+const cv = document.getElementById('field');
+function draw() {
+  const sc = G.game, w = cv.clientWidth; if (!w) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), s = w / FW, hpx = s * FH;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hpx * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hpx * dpr); cv.style.height = hpx + 'px'; }
+  const g = cv.getContext('2d'); g.setTransform(dpr * s, 0, 0, dpr * s, 0, 0); g.clearRect(0, 0, FW, FH);
+  if (G.card.length && hasAct(G.card)) { g.fillStyle = C.accent; g.globalAlpha = 0.13; g.fillRect(0, 0, ZONE, FH); g.globalAlpha = 1; }
+  g.lineWidth = 1 / s; g.strokeStyle = C.grid; g.beginPath();
+  for (let x = 1; x < FW; x++) { g.moveTo(x, 0); g.lineTo(x, FH); } for (let y = 1; y < FH; y++) { g.moveTo(0, y); g.lineTo(FW, y); } g.stroke();
+  g.setLineDash([0.25, 0.2]); g.strokeStyle = C.accent; g.globalAlpha = 0.5; g.lineWidth = 1.5 / s; g.beginPath(); g.moveTo(ZONE, 0); g.lineTo(ZONE, FH); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  const font = (px, bold) => { g.font = `${bold ? 700 : 500} ${px}px "Zen Kaku Gothic New", "Yu Gothic", sans-serif`; };
+  const bar = (x, y, wd, r, h) => { g.fillStyle = C.grid; g.fillRect(x - wd / 2, y, wd, h || 0.1); g.fillStyle = r > 0.5 ? C.h : r > 0.25 ? '#d19a2a' : C.p; g.fillRect(x - wd / 2, y, wd * Math.max(0, r), h || 0.1); };
+  for (const rk of sc.rocks) {
+    g.fillStyle = C.r; g.globalAlpha = 0.9; g.beginPath(); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283, rr = rk.r * (i % 2 ? 0.86 : 1); g.lineTo(rk.x + Math.cos(a) * rr, rk.y + Math.sin(a) * rr); }
+    g.closePath(); g.fill(); g.globalAlpha = 1; g.strokeStyle = C.ink; g.lineWidth = 1 / s; g.stroke(); bar(rk.x, rk.y - rk.r - 0.22, rk.r * 1.6, rk.hp / rk.maxHp);
+    if (rk.taunt) { g.setLineDash([0.15, 0.15]); g.strokeStyle = C.r; g.globalAlpha = 0.5; g.lineWidth = 1.5 / s; g.beginPath(); g.arc(rk.x, rk.y, rk.tr || 2.5, 0, 7); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
+  }
+  for (const u of sc.U) {
+    if (u.isBase) {
+      const col = u.team === 0 ? C.accent : C.enemy, R = 1.0;
+      g.fillStyle = col; g.globalAlpha = u.alive ? 1 : 0.25; g.beginPath(); g.moveTo(u.x - R, u.y + R * 0.8); g.lineTo(u.x - R, u.y - R * 0.3); g.lineTo(u.x, u.y - R); g.lineTo(u.x + R, u.y - R * 0.3); g.lineTo(u.x + R, u.y + R * 0.8); g.closePath(); g.fill(); g.globalAlpha = 1;
+      g.fillStyle = '#fff'; font(0.5, true); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('本丸', u.x, u.y + 0.15);
+      bar(u.x, u.y - R - 0.4, 2.2, u.hp / u.maxHp, 0.18); continue;
+    }
+    const cs = KIND[u.role].cs, col = C[cs[0]], R = 0.4;
+    if (!u.alive) { g.globalAlpha = 0.3; g.strokeStyle = col; g.lineWidth = 1.5 / s; g.beginPath(); g.moveTo(u.x - 0.2, u.y - 0.2); g.lineTo(u.x + 0.2, u.y + 0.2); g.moveTo(u.x + 0.2, u.y - 0.2); g.lineTo(u.x - 0.2, u.y + 0.2); g.stroke(); g.globalAlpha = 1; continue; }
+    g.fillStyle = col; g.beginPath(); g.arc(u.x, u.y, R, 0, 7); g.fill();
+    if (cs.length > 1) for (let i = 1; i < cs.length; i++) { g.fillStyle = C[cs[i]]; g.beginPath(); g.moveTo(u.x, u.y); g.arc(u.x, u.y, R, -Math.PI / 2 + i * 2 * Math.PI / cs.length, -Math.PI / 2 + (i + 1) * 2 * Math.PI / cs.length); g.closePath(); g.fill(); }
+    g.strokeStyle = u.team === 0 ? C.accent : C.ink; g.lineWidth = (u.team === 0 ? 3 : 2) / s; if (u.team === 1) g.setLineDash([0.14, 0.1]); g.beginPath(); g.arc(u.x, u.y, R + 0.06, 0, 7); g.stroke(); g.setLineDash([]);
+    g.fillStyle = '#fff'; font(R * [0, 1.05, 0.78, 0.56][KIND[u.role].ch.length], true); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(KIND[u.role].ch, u.x, u.y + 0.03);
+    bar(u.x, u.y - R - 0.22, 0.9, u.hp / u.maxHp);
+    const mt = Object.keys(u.mods || {}).map(t => MODCH[t] + (u.mods[t] > 1 ? u.mods[t] : '')).join('');
+    if (mt) { g.fillStyle = C.ink; font(0.3, true); g.textBaseline = 'top'; g.fillText(mt, u.x, u.y + R + 0.1); }
+    if (u.shield > 0) { const bc = u.shieldRegen ? C.h : C.r; g.strokeStyle = bc; g.lineWidth = 4 / s; g.beginPath(); g.arc(u.x, u.y, R + 0.2, 0, 7); g.stroke(); g.fillStyle = bc; g.globalAlpha = 0.18; g.fill(); g.globalAlpha = 1;
+      for (let i = 0; i < u.shield; i++) { const cx = u.x + (i - (u.shield - 1) / 2) * 0.3, cy = u.y - R - 0.44; g.fillStyle = C.r; g.beginPath(); g.moveTo(cx, cy - 0.14); g.lineTo(cx + 0.1, cy); g.lineTo(cx, cy + 0.14); g.lineTo(cx - 0.1, cy); g.closePath(); g.fill(); } }
+  }
+  for (const f of sc.fx) {
+    const q = (sc.t - f.t0) / f.dur, a = 1 - q; g.globalAlpha = Math.max(0, a);
+    if (f.type === 'slash') { g.strokeStyle = C[f.col] || C.p; g.lineWidth = 3 / s; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); g.beginPath(); g.arc(f.x2, f.y2, 0.3 + q * 0.3, 0, 7); g.stroke(); }
+    else if (f.type === 'bolt') { g.strokeStyle = C[f.col] || C.m; g.lineWidth = Math.max(0.1, (5 - 3 * q) / s); g.lineCap = 'round'; g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); g.lineCap = 'butt'; }
+    else if (f.type === 'beam') { g.strokeStyle = C[f.col]; g.lineWidth = 3 / s; g.setLineDash([0.2, 0.15]); g.beginPath(); g.moveTo(f.x1, f.y1); g.lineTo(f.x2, f.y2); g.stroke(); g.setLineDash([]); }
+    else if (f.type === 'tele') { const tc = C[f.col] || C.m; g.globalAlpha = 0.25 + 0.5 * q; g.strokeStyle = tc; g.lineWidth = 2 / s; g.beginPath(); g.arc(f.x, f.y, f.r, 0, 7); g.stroke(); g.fillStyle = tc; g.globalAlpha = 0.12; g.fill(); g.globalAlpha = 0.9; g.fillRect(f.x - 0.06, f.y - 8 + 8 * q, 0.12, 0.9); }
+    else if (f.type === 'blast') { g.fillStyle = C[f.col] || C.m; g.globalAlpha = 0.6 * a; g.beginPath(); g.arc(f.x, f.y, f.r, 0, 7); g.fill(); g.globalAlpha = a; if (!f.flat) g.fillRect(f.x - 0.25, 0, 0.5, f.y); }
+    else if (f.type === 'fan') { g.fillStyle = C[f.col]; g.globalAlpha = 0.45 * a; g.beginPath(); g.moveTo(f.x, f.y); g.arc(f.x, f.y, f.r, f.ang - f.half, f.ang + f.half); g.closePath(); g.fill(); }
+    else if (f.type === 'ring') { g.strokeStyle = C[f.col]; g.lineWidth = 3 / s; g.beginPath(); g.arc(f.x, f.y, f.r * (0.4 + 0.6 * q), 0, 7); g.stroke(); }
+    else if (f.type === 'num') { g.fillStyle = C[f.col] || C.ink; font(0.4, true); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(f.text, f.x, f.y - q * 0.6); }
+    g.globalAlpha = 1;
+  }
+  if (G.over) { g.fillStyle = C.panel; g.globalAlpha = 0.8; g.fillRect(FW / 2 - 5, FH / 2 - 1, 10, 2); g.globalAlpha = 1; g.fillStyle = C.ink; font(0.8, true); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(G.over === 1 ? '勝ち！' : '負け…', FW / 2, FH / 2); }
+}
+// 札と墨
+function shapeSvg(k, px) { const p = SHAPES[k].pts, d = p.map((q, i) => (i ? 'L' : 'M') + (10 + q[0] * 80).toFixed(1) + ' ' + (10 + q[1] * 80).toFixed(1)).join(' '); return `<svg viewBox="0 0 100 100" width="${px}" height="${px}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>`; }
+function syncCard() {
+  const el = document.getElementById('card'), c = G.card;
+  el.innerHTML = c.length ? c.map(k => `<span class="chip ${ACT.includes(k) ? 'a-' + k : 'mod'}">${shapeSvg(k, 22)}${SHAPES[k].ja}</span>`).join('') : '<span class="empty">まだ何も書いていません</span>';
+  el.classList.toggle('ready', c.length > 0);
+  const k = c.length && hasAct(c) ? kindOf(c.filter(s => ACT.includes(s))) : null;
+  document.getElementById('cardInfo').textContent = !c.length ? '印を書くと、ここに札ができます（3個まで）' : (k ? '式神の札（' + KIND[k.role].ja + '）：' : '加護の札：') + cardCost(c) + '墨。' + (k ? '札をつかんで、左の陣地に置きます（場を直接押しても置けます）' : '札をつかんで、味方の式神に重ねます');
+}
+function syncHud() {
+  document.getElementById('inkFill').style.width = (G.ink[0] / INK_MAX * 100) + '%';
+  document.getElementById('inkNum').textContent = Math.floor(G.ink[0]) + ' / ' + INK_MAX;
+  document.getElementById('hpMine').textContent = Math.max(0, Math.round(G.bases[0].hp));
+  document.getElementById('hpFoe').textContent = Math.max(0, Math.round(G.bases[1].hp));
+}
+// 場に置く
+function fieldPos(ev) { const r = cv.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * FW, (ev.clientY - r.top) / r.height * FH]; }
+cv.addEventListener('pointerdown', ev => { if (G.card.length) { const [x, y] = fieldPos(ev); tryPlace(x, y); } });
+{ const el = document.getElementById('card'), ghost = document.getElementById('ghost'); let drag = false;
+  el.addEventListener('pointerdown', ev => { if (!G.card.length) return; drag = true; el.setPointerCapture(ev.pointerId); ghost.innerHTML = el.innerHTML; ghost.hidden = false; ghost.style.left = ev.clientX + 'px'; ghost.style.top = ev.clientY + 'px'; ev.preventDefault(); });
+  el.addEventListener('pointermove', ev => { if (drag) { ghost.style.left = ev.clientX + 'px'; ghost.style.top = ev.clientY + 'px'; } });
+  const end = ev => { if (!drag) return; drag = false; ghost.hidden = true; const r = cv.getBoundingClientRect(); if (ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom) { const [x, y] = fieldPos(ev); tryPlace(x, y); } };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', () => { drag = false; ghost.hidden = true; }); }
+document.getElementById('clear').addEventListener('click', () => { G.card = []; syncCard(); say('札を消しました'); });
+// 書く
+{ const pad = document.getElementById('pad'), g = pad.getContext('2d'); let pts = null, fade = 0;
+  const size = () => { const w = pad.clientWidth, d = Math.min(window.devicePixelRatio || 1, 2); if (pad.width !== Math.round(w * d)) { pad.width = Math.round(w * d); pad.height = Math.round(w * d); } g.setTransform(d, 0, 0, d, 0, 0); return w; };
+  const paint = (alpha) => { const w = size(); g.clearRect(0, 0, w, w); if (!pts || pts.length < 2) return; g.globalAlpha = alpha; g.strokeStyle = C.ink || '#222'; g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round'; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.stroke(); g.globalAlpha = 1; };
+  const pos = ev => { const r = pad.getBoundingClientRect(); return [ev.clientX - r.left, ev.clientY - r.top]; };
+  let down = false;
+  pad.addEventListener('pointerdown', ev => { down = true; pad.setPointerCapture(ev.pointerId); pts = [pos(ev)]; clearTimeout(fade); paint(1); ev.preventDefault(); });
+  pad.addEventListener('pointermove', ev => { if (!down) return; pts.push(pos(ev)); paint(1); });
+  const up = () => { if (!down) return; down = false; if (pts.length >= 2 && pts.length < 6) { const d = []; for (let i = 1; i < pts.length; i++) for (let j = 0; j < 8; j++) d.push([pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * j / 8, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * j / 8]); d.push(pts[pts.length - 1]); pts = d; } const r = recognize(pts); if (r) addSigil(r.k); else say('読めませんでした。もう一度、大きめに書いてください'); paint(0.35); fade = setTimeout(() => { pts = null; paint(0); }, 500); };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up); }
+// 形の一覧（押しても足せる）
+document.getElementById('legend').innerHTML = Object.keys(SHAPES).map(k => `<button type="button" class="lg ${ACT.includes(k) ? 'a-' + k : 'mod'}" data-k="${k}">${shapeSvg(k, 30)}<span>${SHAPES[k].ja}<small>${SHAPES[k].form}・${COST(k)}墨</small></span></button>`).join('');
+document.getElementById('legend').addEventListener('click', ev => { const b = ev.target.closest('[data-k]'); if (b) addSigil(b.dataset.k); });
+document.querySelectorAll('#speed button').forEach(b => b.addEventListener('click', () => { G.speed = +b.dataset.v; syncBtns(); }));
+document.querySelectorAll('#level button').forEach(b => b.addEventListener('click', () => { G.level = +b.dataset.v; syncBtns(); }));
+document.getElementById('pause').addEventListener('click', () => { G.paused = !G.paused; syncBtns(); });
+document.getElementById('restart').addEventListener('click', () => newGame());
+function syncBtns() { document.querySelectorAll('#speed button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === G.speed))); document.querySelectorAll('#level button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === G.level))); document.getElementById('pause').textContent = G.paused ? '動かす' : '止める'; }
+let last = 0, frame = 0;
+function loop(ts) {
+  const real = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
+  if (frame++ % 30 === 0) readColors();
+  if (!G.paused) { let sim = real * G.speed; while (sim > 1e-6) { const dt = Math.min(0.05, sim); tick(dt); sim -= dt; } }
+  draw(); syncHud(); requestAnimationFrame(loop);
+}
+readColors(); newGame(); syncBtns(); requestAnimationFrame(loop);
+
+</script>
+<script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
+</body>
+</html>
