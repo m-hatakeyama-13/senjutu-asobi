@@ -742,6 +742,7 @@ function applyP(u, k) {
 function makeUnit(sig, team, x, y) {
   const k = kindOf(sig.filter(s => ACT.includes(s))), u = mk(k.role, k.n, team, x, y, false);
   applyP(u, k);
+  u.v *= 0.5; // 動く速さは見本の半分（オーナーの決定）
   if (u.dmg) u.dmg *= AMT; if (u.heal) u.heal *= AMT; if (u.regen) u.regen *= AMT;
   const m = {}; for (const s of sig) if (MODK.includes(s)) m[s] = (m[s] || 0) + 1;
   for (const t of MODK.filter(x => x !== 'rf').concat('rf')) { const c = m[t]; if (!c) continue;
