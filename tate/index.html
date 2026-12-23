@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>SENJUTU 縦画面の見た目</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #e9e4d8; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif; color: #1d2430; }
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#pad { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); width: var(--pad); height: var(--pad); background: rgba(252, 250, 244, 0.94); border: 2px solid #1d2430; border-radius: 14px; box-shadow: 0 6px 18px rgba(29, 36, 48, 0.28); touch-action: none; }
+#padLabel { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); width: var(--pad); height: var(--pad); display: grid; place-items: center; pointer-events: none; font-size: 13px; color: rgba(29, 36, 48, 0.32); letter-spacing: 0.2em; }
+#ink { position: fixed; left: calc(12px + env(safe-area-inset-left)); bottom: calc(12px + env(safe-area-inset-bottom)); width: 58px; height: var(--pad); background: rgba(252, 250, 244, 0.94); border: 2px solid #1d2430; border-radius: 14px; box-shadow: 0 6px 18px rgba(29, 36, 48, 0.28); overflow: hidden; }
+#inkFill { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; background: linear-gradient(#2b3340, #11151b); }
+#inkTicks { position: absolute; inset: 0; background: repeating-linear-gradient(to top, transparent 0, transparent calc(10% - 1px), rgba(233, 228, 216, 0.55) calc(10% - 1px), rgba(233, 228, 216, 0.55) 10%); }
+#inkNum { position: absolute; left: 0; right: 0; top: 6px; text-align: center; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; color: #fff; mix-blend-mode: difference; }
+#inkName { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center; font-size: 12px; color: #fff; mix-blend-mode: difference; }
+#card { position: fixed; right: calc(12px + env(safe-area-inset-right)); bottom: calc(22px + var(--pad) + env(safe-area-inset-bottom)); display: flex; gap: 6px; align-items: center; pointer-events: none; }
+#card .chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px 5px 6px; border-radius: 9px; color: #fff; font-size: 14px; font-weight: 700; box-shadow: 0 3px 8px rgba(29, 36, 48, 0.3); }
+#clear { pointer-events: auto; border: 2px solid #1d2430; background: #fcfaf4; border-radius: 9px; font: inherit; font-size: 13px; padding: 5px 9px; color: #1d2430; }
+#msg { position: fixed; left: calc(82px + env(safe-area-inset-left)); right: calc(24px + var(--pad) + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); font-size: 15px; font-weight: 600; line-height: 1.5; color: #1d2430; text-shadow: 0 0 6px #e9e4d8, 0 0 6px #e9e4d8; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="戦場"></canvas>
+<div id="ink" aria-label="墨の残り"><div id="inkFill"></div><div id="inkTicks"></div><div id="inkNum">100</div><div id="inkName">墨</div></div>
+<div id="msg"></div>
+<div id="card"></div>
+<canvas id="pad" aria-label="印を書く枠"></canvas>
+<div id="padLabel">印を書く</div>
+<script>
+// ---- 書いた形を読み取る（一筆書き。向きを見る） ----
+const SHAPES = (() => {
+  const circ = []; for (let i = 0; i <= 32; i++) { const a = -Math.PI / 2 + i / 32 * 2 * Math.PI; circ.push([0.5 + 0.5 * Math.cos(a), 0.5 + 0.5 * Math.sin(a)]); }
+  const spir = []; for (let i = 0; i <= 48; i++) { const q = i / 48, a = q * 3.5 * Math.PI, r = 0.08 + 0.42 * q; spir.push([0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)]); }
+  const arc = h => { const o = []; for (let i = 0; i <= 24; i++) { const a = Math.PI - i / 24 * Math.PI; o.push([0.5 + 0.5 * Math.cos(a), h - h * Math.sin(a)]); } return o; };
+  return {
+    p: { ja: '物理', form: '三角', closed: true, pts: [[0.5, 0], [1, 1], [0, 1], [0.5, 0]] },
+    m: { ja: '魔法', form: '逆三角', closed: true, pts: [[0, 0], [1, 0], [0.5, 1], [0, 0]] },
+    h: { ja: '回復', form: '丸', closed: true, pts: circ },
+    r: { ja: '守備', form: '丘', pts: arc(0.5), alt: [arc(0.3), arc(0.75)] },
+    rs: { ja: '射程', form: '縦棒', pts: [[0.5, 0], [0.5, 1]], special: true },
+    ra: { ja: '範囲', form: '谷', pts: [[0, 0], [0.5, 1], [1, 0]] },
+    rf: { ja: '設置', form: '出っ張り', pts: [[0, 0.6], [0.28, 0.6], [0.28, 0], [0.72, 0], [0.72, 0.6], [1, 0.6]] },
+    fk: { ja: '回避', form: 'S字', pts: [[1, 0.1], [0.6, 0], [0.25, 0.12], [0.2, 0.35], [0.5, 0.5], [0.8, 0.65], [0.75, 0.88], [0.4, 1], [0, 0.9]] },
+    fc: { ja: '連鎖', form: '稲妻', pts: [[0, 0], [1, 0], [0, 1], [1, 1]] },
+    fa: { ja: '加速', form: 'うずまき', pts: spir, special: true },
+  };
+})();
+const RN = 40; let CORNER = 0.44;
+function plen(p) { let s = 0; for (let i = 1; i < p.length; i++) s += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return s; }
+function resample(p, n) {
+  const L = plen(p), I = L / (n - 1), out = [p[0].slice()]; let D = 0, prev = p[0].slice();
+  for (let i = 1; i < p.length; i++) { let cur = p[i], d = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]);
+    while (D + d >= I && d > 0) { const t = (I - D) / d, q = [prev[0] + t * (cur[0] - prev[0]), prev[1] + t * (cur[1] - prev[1])]; out.push(q); prev = q; d = Math.hypot(cur[0] - prev[0], cur[1] - prev[1]); D = 0; }
+    D += d; prev = cur.slice(); }
+  while (out.length < n) out.push(p[p.length - 1].slice());
+  return out.slice(0, n);
+}
+function norm(p) {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, cx = 0, cy = 0;
+  for (const q of p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); cx += q[0]; cy += q[1]; }
+  cx /= p.length; cy /= p.length; const s = Math.max(x1 - x0, y1 - y0) || 1;
+  return p.map(q => [(q[0] - cx) / s, (q[1] - cy) / s]);
+}
+const TEMPL = [];
+for (const k in SHAPES) { const S = SHAPES[k]; if (S.special) continue;
+  for (const src of [S.pts].concat(S.alt || [])) {
+  const base = resample(src, RN), vars = [];
+  if (S.closed) { const ring = base.slice(0, RN - 1); for (let o = 0; o < ring.length; o += 3) { const r = ring.slice(o).concat(ring.slice(0, o)); r.push(r[0]); vars.push(r); vars.push(r.slice().reverse()); } }
+  else { vars.push(base); vars.push(base.slice().reverse()); }
+  for (const v of vars) TEMPL.push({ k, closed: !!S.closed, pts: norm(resample(v, RN)) }); } }
+function recognize(raw) {
+  if (raw.length < 4) return null;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const q of raw) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); }
+  const size = Math.max(x1 - x0, y1 - y0), L = plen(raw); if (size < 18) return null;
+  const a = raw[0], b = raw[raw.length - 1], ends = Math.hypot(a[0] - b[0], a[1] - b[1]);
+  // まっすぐな線：縦なら射程
+  if (ends / L > 0.8 && (y1 - y0) > 1.6 * (x1 - x0)) return { k: 'rs', score: 0 };
+  if (ends / L > 0.95) return null;
+  const p = resample(raw, RN);
+  // 回った角度の合計：1周半をこえたら、うずまき
+  let turn = 0; for (let i = 2; i < RN; i++) { let d = Math.atan2(p[i][1] - p[i - 1][1], p[i][0] - p[i - 1][0]) - Math.atan2(p[i - 1][1] - p[i - 2][1], p[i - 1][0] - p[i - 2][0]); while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; turn += d; }
+  if (Math.abs(turn) > 2.6 * Math.PI) return { k: 'fa', score: 0 };
+  const n = norm(p), gap = ends / size, penC = 0.1 * Math.max(0, Math.min(1, (gap - 0.3) / 0.35)), penO = 0.1 * Math.max(0, Math.min(1, (0.5 - gap) / 0.2)); let best = null, bs = 1e9, second = 1e9, sk = null;
+  for (const t of TEMPL) { let s = 0; for (let i = 0; i < RN; i++) s += Math.hypot(n[i][0] - t.pts[i][0], n[i][1] - t.pts[i][1]); s /= RN; s += t.closed ? penC : penO;
+    if (s < bs) { if (best && best.k !== t.k) { second = bs; sk = best.k; } bs = s; best = t; } else if (t.k !== best.k && s < second) { second = s; sk = t.k; } }
+  if (bs > 0.23) return null;
+  return { k: best.k, score: bs, second, sk };
+}
+if (typeof module !== 'undefined') module.exports = { SHAPES, recognize, resample, setCorner: v => { CORNER = v; } };
+
+</script>
+<script>
+// ---- 縦画面・奥行きのある見た目の試し（戦いの計算はしない） ----
+const FWX = 11, FD = 26, K = 0.38, HK = 0.8, ZONE = FD * 0.42;
+const COL = { p: '#c0453a', m: '#3566c9', h: '#2f9160', r: '#7d55b8', mod: '#27477a' };
+const ACT = ['p', 'm', 'h', 'r'], COST = k => ACT.includes(k) ? 10 : 3;
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, U = 30, yN = 0, yF = 0, cx = 0, PAD = 200;
+function layout() {
+  DPR = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  PAD = Math.round(Math.max(150, Math.min(250, W * 0.4, H * 0.24)));
+  document.documentElement.style.setProperty('--pad', PAD + 'px');
+  yN = H - PAD - 44; yF = Math.max(84, H * 0.085); cx = W / 2;
+  U = Math.min(W * 0.95 / FWX, (yN - yF) / (FD * 0.86 * 0.5));
+  const p = document.getElementById('pad'); p.width = PAD * DPR; p.height = PAD * DPR;
+}
+// 場の位置（横 wx、奥 wz、高さ h）→ 画面の位置
+function proj(wx, wz, h) { const t = wz / FD, s = 1 / (1 + K * t), f = (1 + K) * t / (1 + K * t); return { x: cx + (wx - FWX / 2) * U * s, y: yN - (yN - yF) * f - (h || 0) * U * s * HK, s: U * s }; }
+function unproj(sx, sy) { const f = (yN - sy) / (yN - yF), t = f / (1 + K - K * f), s = 1 / (1 + K * t); return { x: FWX / 2 + (sx - cx) / (U * s), z: t * FD }; }
+const quad = (pts, fill, stroke) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.stroke(); } };
+
+const S = { ink: 100, card: [], units: [], fx: [], hp: [1, 1], t: 0, spawn: 2, msg: '', msgT: 0 };
+function say(m) { S.msg = m; S.msgT = 4; document.getElementById('msg').textContent = m; }
+function addUnit(team, x, z, sig) { const acts = sig.filter(k => ACT.includes(k)); S.units.push({ team, x, z, role: acts[0], n: acts.length, mods: sig.filter(k => !ACT.includes(k)), born: S.t, ph: Math.random() * 6 }); S.fx.push({ x, z, t: 0, c: COL[acts[0]] }); }
+
+function drawGround() {
+  const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#b9b8ae'); bg.addColorStop(0.25, '#d9d5c8'); bg.addColorStop(1, '#ece8dc'); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // 遠くの山（墨絵ふう）
+  g.fillStyle = 'rgba(60, 70, 85, 0.16)'; g.beginPath(); g.moveTo(0, yF + 6); for (let i = 0; i <= 12; i++) g.lineTo(W * i / 12, yF - 14 - 26 * Math.abs(Math.sin(i * 1.7 + 0.6)) - (i % 3 === 1 ? 18 : 0)); g.lineTo(W, yF + 6); g.closePath(); g.fill();
+  const c = (x, z) => proj(x, z, 0);
+  // 場の厚み（手前の側面）
+  const th = 0.5; quad([c(0, 0), c(FWX, 0), { x: c(FWX, 0).x, y: c(FWX, 0).y + th * U * 0.6 }, { x: c(0, 0).x, y: c(0, 0).y + th * U * 0.6 }], '#8d8672');
+  quad([c(0, 0), c(FWX, 0), c(FWX, FD), c(0, FD)], '#f4f0e4');
+  quad([c(0, 0), c(FWX, 0), c(FWX, ZONE), c(0, ZONE)], 'rgba(39, 71, 122, 0.10)');
+  quad([c(0, FD - ZONE), c(FWX, FD - ZONE), c(FWX, FD), c(0, FD)], 'rgba(150, 50, 40, 0.07)');
+  g.lineWidth = 1; g.strokeStyle = 'rgba(29, 36, 48, 0.10)'; g.beginPath();
+  for (let z = 1; z < FD; z++) { const a = c(0, z), b = c(FWX, z); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); }
+  for (let x = 1; x < FWX; x++) { const a = c(x, 0), b = c(x, FD); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); }
+  g.stroke();
+  g.setLineDash([8, 6]); g.strokeStyle = 'rgba(39, 71, 122, 0.55)'; g.lineWidth = 2; g.beginPath(); let a = c(0, ZONE), b = c(FWX, ZONE); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); g.setLineDash([]);
+  g.lineWidth = 2.5; quad([c(0, 0), c(FWX, 0), c(FWX, FD), c(0, FD)], null, '#1d2430');
+  // 奥のかすみ
+  const fog = g.createLinearGradient(0, yF - 10, 0, yF + (yN - yF) * 0.4); fog.addColorStop(0, 'rgba(200, 198, 188, 0.55)'); fog.addColorStop(1, 'rgba(200, 198, 188, 0)'); g.fillStyle = fog; g.fillRect(0, yF - 10, W, (yN - yF) * 0.4 + 10);
+}
+function drawBase(team) {
+  const z = team ? FD - 1.3 : 1.3, x0 = FWX / 2 - 1.15, x1 = FWX / 2 + 1.15, z0 = z - 0.7, z1 = z + 0.7, hh = 1.0, main = team ? '#6d3f3a' : '#27477a', top = team ? '#8a5a52' : '#3d62a0', roof = '#1d2430';
+  const P = (x, zz, h) => proj(x, zz, h);
+  const sh = P(FWX / 2, z0 - 0.1, 0); g.fillStyle = 'rgba(29, 36, 48, 0.18)'; g.beginPath(); g.ellipse(sh.x, sh.y + sh.s * 0.1, sh.s * 1.5, sh.s * 0.4, 0, 0, 7); g.fill();
+  quad([P(x0, z0, hh), P(x1, z0, hh), P(x1, z1, hh), P(x0, z1, hh)], top);
+  quad([P(x0, z0, 0), P(x1, z0, 0), P(x1, z0, hh), P(x0, z0, hh)], main);
+  // 屋根
+  const e = 0.28, rz = z, rh = hh + 0.75;
+  quad([P(x0 - e, z1 + e, hh), P(x1 + e, z1 + e, hh), P(x1 + e * 0.3, rz, rh), P(x0 - e * 0.3, rz, rh)], '#3a4452');
+  quad([P(x0 - e, z0 - e, hh), P(x1 + e, z0 - e, hh), P(x1 + e * 0.3, rz, rh), P(x0 - e * 0.3, rz, rh)], roof);
+  const f = P(FWX / 2, z0, hh * 0.5); g.fillStyle = '#fff'; g.font = `700 ${Math.round(f.s * 0.5)}px "Hiragino Sans", "Yu Gothic UI", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('本丸', f.x, f.y);
+  const b = P(FWX / 2, z, rh + 0.55), bw = b.s * 2.6, bh = Math.max(5, b.s * 0.24); g.fillStyle = 'rgba(29, 36, 48, 0.75)'; g.fillRect(b.x - bw / 2 - 1.5, b.y - 1.5, bw + 3, bh + 3); g.fillStyle = team ? '#c0453a' : '#2f9160'; g.fillRect(b.x - bw / 2, b.y, bw * S.hp[team], bh);
+}
+function drawUnit(u) {
+  const walk = Math.sin(S.t * 7 + u.ph), p = proj(u.x, u.z, 0), r = (0.36 + 0.05 * u.n) * p.s, ry = r * 0.5, ht = (0.75 + 0.15 * u.n) * p.s * HK, lift = Math.abs(walk) * p.s * 0.07, grow = Math.min(1, (S.t - u.born) / 0.25), c = COL[u.role];
+  g.fillStyle = 'rgba(29, 36, 48, 0.22)'; g.beginPath(); g.ellipse(p.x, p.y, r * 1.15, ry * 1.15, 0, 0, 7); g.fill();
+  g.lineWidth = Math.max(1.5, p.s * 0.07); g.strokeStyle = u.team ? '#7a1f18' : '#fcfaf4'; if (u.team) g.setLineDash([4, 3]); g.beginPath(); g.ellipse(p.x, p.y, r * 1.35, ry * 1.35, 0, 0, 7); g.stroke(); g.setLineDash([]);
+  const by = p.y - lift, ty = by - ht * grow;
+  // 胴（円柱）
+  const gr = g.createLinearGradient(p.x - r, 0, p.x + r, 0); gr.addColorStop(0, c); gr.addColorStop(0.55, c); gr.addColorStop(1, '#1d2430'); g.fillStyle = gr;
+  g.beginPath(); g.ellipse(p.x, by, r, ry, 0, 0, Math.PI); g.lineTo(p.x - r, ty); g.ellipse(p.x, ty, r, ry, 0, Math.PI, 0, true); g.closePath(); g.fill();
+  g.fillStyle = c; g.beginPath(); g.ellipse(p.x, ty, r, ry, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255, 255, 255, 0.22)'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = 'rgba(29, 36, 48, 0.55)'; g.stroke();
+  // 上の面に印の形
+  const sp = SHAPES[u.role].pts; g.strokeStyle = '#fff'; g.lineWidth = Math.max(1.3, r * 0.14); g.lineJoin = 'round'; g.lineCap = 'round'; g.beginPath();
+  sp.forEach((q, i) => { const X = p.x + (q[0] - 0.5) * r * 1.15, Y = ty + (q[1] - (u.role === 'r' ? 0.25 : 0.5)) * ry * 1.15; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.stroke();
+  // 律印・法印は、頭の上の小さな玉
+  u.mods.forEach((m, i) => { const a = S.t * 2 + i * 2.1, X = p.x + Math.cos(a) * r * 1.1, Y = ty - r * 0.9 + Math.sin(a) * ry * 0.6; g.fillStyle = '#f2c14e'; g.strokeStyle = '#1d2430'; g.lineWidth = 1; g.beginPath(); g.arc(X, Y, Math.max(2.5, r * 0.2), 0, 7); g.fill(); g.stroke(); });
+}
+function drawFx(f) { const p = proj(f.x, f.z, 0), q = f.t / 0.6; g.globalAlpha = Math.max(0, 1 - q); g.strokeStyle = f.c || '#1d2430'; g.lineWidth = Math.max(2, p.s * 0.12); g.beginPath(); g.ellipse(p.x, p.y, p.s * (0.3 + q * 1.1), p.s * (0.3 + q * 1.1) * 0.5, 0, 0, 7); g.stroke(); g.globalAlpha = 1; }
+
+function step(dt) {
+  S.t += dt; S.ink = Math.min(100, S.ink + 2 * dt);
+  S.spawn -= dt; if (S.spawn <= 0) { S.spawn = 3.5 + Math.random() * 3; const r = ACT[Math.floor(Math.random() * 4)], sig = [r]; if (Math.random() < 0.4) sig.push(r); if (Math.random() < 0.4) sig.push('fa'); addUnit(1, 1 + Math.random() * (FWX - 2), FD - 3.4 - Math.random() * 4, sig); }
+  for (const u of S.units) { const sp = { p: 1, m: 0.45, h: 0.9, r: 0.6 }[u.role]; u.z += (u.team ? -1 : 1) * sp * dt; u.x += (FWX / 2 - u.x) * 0.02 * dt * (u.team ? u.z < 6 : u.z > FD - 6 ? 12 : 0); }
+  for (const a of S.units) if (!a.dead && a.team === 0) for (const b of S.units) if (!b.dead && b.team === 1 && Math.hypot(a.x - b.x, a.z - b.z) < 0.8) { a.dead = b.dead = true; S.fx.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, t: 0 }); break; }
+  for (const u of S.units) if (!u.dead && (u.team ? u.z < 2.8 : u.z > FD - 2.8)) { u.dead = true; const e = u.team ? 0 : 1; S.hp[e] = S.hp[e] <= 0.1 ? 1 : S.hp[e] - 0.08; S.fx.push({ x: u.x, z: u.z, t: 0, c: '#c0453a' }); }
+  S.units = S.units.filter(u => !u.dead); for (const f of S.fx) f.t += dt; S.fx = S.fx.filter(f => f.t < 0.6);
+  if (S.msgT > 0) { S.msgT -= dt; if (S.msgT <= 0) document.getElementById('msg').textContent = ''; }
+}
+function draw() {
+  g.setTransform(DPR, 0, 0, DPR, 0, 0); drawGround();
+  const list = S.units.map(u => ({ z: u.z, u })).concat([{ z: FD - 1.5, b: 1 }, { z: 1.5, b: 0 }]).sort((a, b) => b.z - a.z);
+  for (const f of S.fx) drawFx(f);
+  for (const o of list) o.u ? drawUnit(o.u) : drawBase(o.b);
+  document.getElementById('inkFill').style.height = S.ink + '%'; document.getElementById('inkNum').textContent = Math.floor(S.ink);
+}
+let last = performance.now();
+function loop(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; step(dt); draw(); requestAnimationFrame(loop); }
+
+// ---- 札 ----
+function shapeSvg(k, px) { const p = SHAPES[k].pts, d = p.map((q, i) => (i ? 'L' : 'M') + (10 + q[0] * 80).toFixed(1) + ' ' + (10 + q[1] * 80).toFixed(1)).join(' '); return `<svg viewBox="0 0 100 100" width="${px}" height="${px}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>`; }
+function syncCard() { const el = document.getElementById('card'); el.innerHTML = S.card.map(k => `<span class="chip" style="background:${COL[k] || COL.mod}">${shapeSvg(k, 20)}${SHAPES[k].ja}</span>`).join('') + (S.card.length ? '<button id="clear" type="button">消す</button>' : ''); const b = document.getElementById('clear'); if (b) b.onclick = () => { S.card = []; syncCard(); }; }
+function addSigil(k) {
+  if (S.card.length >= 3) return say('札は印3個までです。場を押して置いてください');
+  const cost = S.card.reduce((a, c) => a + COST(c), 0) + COST(k); if (cost > S.ink) return say('墨が足りません');
+  S.card.push(k); syncCard(); say(SHAPES[k].ja + 'を書きました。手前の陣地を押すと置けます');
+}
+cv.addEventListener('pointerdown', e => {
+  if (!S.card.length) return; const w = unproj(e.clientX, e.clientY);
+  if (w.x < 0.3 || w.x > FWX - 0.3 || w.z < 0.3 || w.z > ZONE) return say('点線より手前の、自分の陣地に置けます');
+  const cost = S.card.reduce((a, c) => a + COST(c), 0);
+  if (S.card.some(k => ACT.includes(k))) { addUnit(0, w.x, Math.max(3, w.z), S.card); S.ink -= cost; S.card = []; syncCard(); say('式神を呼びました'); }
+  else { let best = null, bd = 1.6; for (const u of S.units) if (u.team === 0) { const d = Math.hypot(u.x - w.x, u.z - w.z); if (d < bd) { bd = d; best = u; } } if (!best) return say('加護は、味方の式神に重ねます'); best.mods = best.mods.concat(S.card); S.fx.push({ x: best.x, z: best.z, t: 0, c: '#f2c14e' }); S.ink -= cost; S.card = []; syncCard(); say('加護をつけました'); }
+});
+// ---- 書く枠 ----
+const pad = document.getElementById('pad'), pg = pad.getContext('2d'); let pts = [], down = false, fade = 0;
+function padDraw() { pg.setTransform(DPR, 0, 0, DPR, 0, 0); pg.clearRect(0, 0, PAD, PAD); if (pts.length < 2) return; pg.globalAlpha = down ? 1 : Math.max(0, fade); pg.strokeStyle = '#11151b'; pg.lineWidth = 7; pg.lineCap = 'round'; pg.lineJoin = 'round'; pg.beginPath(); pts.forEach((p, i) => i ? pg.lineTo(p[0], p[1]) : pg.moveTo(p[0], p[1])); pg.stroke(); pg.globalAlpha = 1; }
+const pp = e => { const r = pad.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+pad.addEventListener('pointerdown', e => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch (_) {} down = true; pts = [pp(e)]; document.getElementById('padLabel').style.display = 'none'; padDraw(); });
+pad.addEventListener('pointermove', e => { if (!down) return; pts.push(pp(e)); padDraw(); });
+const padUp = () => { if (!down) return; down = false; let q = pts; if (q.length >= 2 && q.length < 6) { const d = []; for (let i = 1; i < q.length; i++) for (let j = 0; j < 8; j++) d.push([q[i - 1][0] + (q[i][0] - q[i - 1][0]) * j / 8, q[i - 1][1] + (q[i][1] - q[i - 1][1]) * j / 8]); d.push(q[q.length - 1]); q = d; }
+  const r = recognize(q); if (r) addSigil(r.k); else say('読み取れませんでした。もう一度書いてください');
+  fade = 1; const iv = setInterval(() => { fade -= 0.08; padDraw(); if (fade <= 0 || down) { clearInterval(iv); if (!down) { pts = []; padDraw(); } } }, 30); };
+pad.addEventListener('pointerup', padUp); pad.addEventListener('pointercancel', padUp);
+addEventListener('resize', layout); layout();
+// はじめに、見た目がわかるように何体か置いておく
+addUnit(0, 3, 5, ['p']); addUnit(0, 7.5, 6.5, ['m', 'm']); addUnit(0, 5.5, 4, ['r', 'r', 'fk']); addUnit(0, 2, 8.5, ['h']);
+addUnit(1, 4, 19, ['p', 'p']); addUnit(1, 8, 21, ['m']); addUnit(1, 6, 16.5, ['r']); addUnit(1, 2.5, 22, ['h', 'fa']);
+say('右下の枠に印を書くと、札ができます'); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
