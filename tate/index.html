@@ -168,33 +168,56 @@ const PARTS = (() => {
   for (let i = 0; i < 6; i++) petal(i / 6 * 2 * Math.PI, 0.05, 0.47, 0.3, 0.27, 0.27, 0.42, ['#2f9160', '#58b584']);
   for (let i = 0; i < 4; i++) petal((i + 0.5) / 4 * 2 * Math.PI, 0.03, 0.24, 0.52, 0.17, 0.36, 0.5, ['#8fd8ae', '#c9f0d8']);
   octa(h, 0.3, 0.08, '#f2d86a');
-  // 守備：六角の柱の両はしをとがらせたクリスタル
-  const r = [], r1 = ring(6, 0.27, 0.15), r2 = ring(6, 0.3, 0.4), tp = [0, 0.64, 0], bt = [0, 0.0, 0];
-  for (let i = 0; i < 6; i++) { const j = (i + 1) % 6, c = i % 2 ? '#7d55b8' : '#a98be0'; T(r, bt, r1[i], r1[j], '#5b3c8c', true); T(r, r1[i], r2[i], r2[j], c, true); T(r, r1[i], r2[j], r1[j], c, true); T(r, r2[i], tp, r2[j], i % 2 ? '#b9a0ea' : '#d8c8f7', true); }
+  // 守備：とがった水晶のかたまり（まん中に大きな1本、まわりに小さな3本がかたむいて生える）
+  const r = [];
+  const crystal = (ox, oz, rad, ht, tx, tz) => { const P = (x, y, z) => [ox + x + tx * y, y, oz + z + tz * y], r1 = ring(6, rad * 0.8, ht * 0.12).map(q => P(q[0], q[1], q[2])), r2 = ring(6, rad, ht * 0.68).map(q => P(q[0], q[1], q[2])), tp = P(0, ht, 0), bt = P(0, 0, 0);
+    for (let i = 0; i < 6; i++) { const j = (i + 1) % 6, c = ['#6a3fb0', '#9a78dc', '#7d55b8'][i % 3]; T(r, bt, r1[i], r1[j], '#4a2f7a', true); T(r, r1[i], r2[i], r2[j], c, true); T(r, r1[i], r2[j], r1[j], c, true); T(r, r2[i], tp, r2[j], i % 2 ? '#c9b4f2' : '#efe6ff', true); } };
+  crystal(0, 0, 0.15, 0.62, 0, 0);
+  for (let i = 0; i < 3; i++) { const a = i / 3 * 2 * Math.PI + 0.4, c = Math.cos(a), s = Math.sin(a); crystal(c * 0.17, s * 0.17, 0.09, 0.4, c * 0.75, s * 0.75); }
   return { p, m, h, r };
 })();
 const MESH = {};
-function meshOf(roles) { const key = roles.join(''); if (MESH[key]) return MESH[key]; const out = [];
+function meshOf(roles, fixed) { const key = roles.join('') + (fixed ? 'F' : ''); if (MESH[key]) return MESH[key]; const out = [];
   roles.forEach((k, i) => { const sc = 1 - i * 0.1, y0 = i * 0.46, rot = i * 0.52, c = Math.cos(rot), s = Math.sin(rot); for (const t of PARTS[k]) out.push({ v: t.v.map(q => [(q[0] * c - q[2] * s) * sc, y0 + q[1] * sc, (q[0] * s + q[2] * c) * sc]), c: t.c, glow: k === 'm', gem: k === 'r' }); });
+  if (fixed) { // 設置：回らない台座（四角い折り紙の台）
+    const a = [0, 1, 2, 3].map(i => { const t = (i + 0.5) / 4 * 2 * Math.PI; return [Math.cos(t) * 0.62, -0.16, Math.sin(t) * 0.62]; }), b = [0, 1, 2, 3].map(i => { const t = (i + 0.5) / 4 * 2 * Math.PI; return [Math.cos(t) * 0.46, 0, Math.sin(t) * 0.46]; });
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; out.push({ v: [a[i], b[i], b[j]], c: hex('#8a7a55'), fixed: true }); out.push({ v: [a[i], b[j], a[j]], c: hex('#6f6040'), fixed: true }); }
+    out.push({ v: [b[0], b[1], b[2]], c: hex('#c9b98a'), fixed: true }); out.push({ v: [b[0], b[2], b[3]], c: hex('#c9b98a'), fixed: true }); }
   return MESH[key] = out; }
 const LIGHT = (() => { const l = [-0.45, 0.75, 0.5], n = Math.hypot(...l); return l.map(q => q / n); })();
+const nMod = (u, k) => u.mods.filter(m => m === k).length;
+// 攻撃の届く範囲＝足もとの影。前（敵のほう）へ伸びる。射程で長く、範囲で広く
+function rangeShape(u) {
+  const nM = u.roles.filter(k => k === 'm').length, nP = u.roles.filter(k => k === 'p').length; if (!nM && !nP) return null;
+  const rs = nMod(u, 'rs'), ra = nMod(u, 'ra'), reach = (nM ? [2, 4, 6][nM - 1] : 1) + [0, 2, 4, 5, 6, 7][Math.min(5, rs)] + 0.3;
+  if (nM && !ra) return [[-0.13, 0], [-0.13, reach], [0.13, reach], [0.13, 0]];
+  const half = ra ? ra * 15 * Math.PI / 180 : 0.32, pts = [[0, 0]]; for (let i = 0; i <= 10; i++) { const a = -half + 2 * half * i / 10; pts.push([Math.sin(a) * reach, Math.cos(a) * reach]); } return pts;
+}
+function drawRange(u, map) { const sh = rangeShape(u); if (!sh) return; g.fillStyle = 'rgba(20, 28, 40, 0.34)'; g.beginPath(); sh.forEach((q, i) => { const p = map(q[0], q[1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.closePath(); g.fill(); }
 function figure(x, y, s, u, walk) {
-  const R = 0.5 * s, ry = R * 0.5, c = COL[u.role], grow = Math.min(1, (S.t - u.born) / 0.25), sc = s * 0.95 * grow, ang = S.t * 0.8 + u.ph, ca = Math.cos(ang), sa = Math.sin(ang), lift = (0.14 + 0.04 * Math.sin(S.t * 2.2 + u.ph)) * s;
-  g.fillStyle = 'rgba(29, 36, 48, 0.25)'; g.beginPath(); g.ellipse(x, y, R * 0.85, ry * 0.85, 0, 0, 7); g.fill();
-  g.lineWidth = Math.max(1.5, s * 0.06); g.strokeStyle = u.team ? '#7a1f18' : '#fcfaf4'; if (u.team) g.setLineDash([4, 3]); g.beginPath(); g.ellipse(x, y, R * 1.05, ry * 1.05, 0, 0, 7); g.stroke(); g.setLineDash([]);
-  const by = y - lift, tris = meshOf(u.roles), draw = [];
-  for (const t of tris) { const P = t.v.map(q => [q[0] * ca - q[2] * sa, q[1], q[0] * sa + q[2] * ca]), a = P[0], b = P[1], d = P[2], e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]]; let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; const nl = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / nl);
-    if (n[2] * 0.85 + n[1] * 0.5 < 0) n = n.map(q => -q); // 見る側を表にする
-    const dl = Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]), sh = t.glow ? 0.8 + 0.3 * dl : t.gem ? 0.5 + 0.7 * dl * dl : 0.55 + 0.5 * dl;
-    draw.push({ k: (a[2] + b[2] + d[2]) * 0.85 + (a[1] + b[1] + d[1]) * 0.5, P, sh, t }); }
+  const fa = nMod(u, 'fa'), fixed = nMod(u, 'rf') > 0, fk = nMod(u, 'fk'), fc = nMod(u, 'fc'), ra = nMod(u, 'ra');
+  const R = 0.5 * s, ry = R * 0.5, grow = Math.min(1, (S.t - u.born) / 0.25), sc = s * 0.95 * grow, ang = S.t * 0.8 * (1 + 1.6 * fa) + u.ph, ca = Math.cos(ang), sa = Math.sin(ang), lift = fixed ? 0.13 * s : (0.14 + 0.04 * Math.sin(S.t * 2.2 + u.ph)) * s, shr = 0.85 * (1 + 0.3 * ra);
+  g.fillStyle = 'rgba(29, 36, 48, 0.25)'; g.beginPath(); g.ellipse(x, y, R * shr, ry * shr, 0, 0, 7); g.fill();
+  g.lineWidth = Math.max(1.5, s * 0.06); g.strokeStyle = u.team ? '#7a1f18' : '#fcfaf4'; if (u.team) g.setLineDash([4, 3]); g.beginPath(); g.ellipse(x, y, R * (shr + 0.2), ry * (shr + 0.2), 0, 0, 7); g.stroke(); g.setLineDash([]);
+  const by = y - lift, tris = meshOf(u.roles, fixed), draw = [];
+  for (const t of tris) { const P = t.fixed ? t.v : t.v.map(q => [q[0] * ca - q[2] * sa, q[1], q[0] * sa + q[2] * ca]), a = P[0], b = P[1], d = P[2], e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]]; let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; const nl = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / nl);
+    if (n[2] * 0.85 + n[1] * 0.5 < 0) n = n.map(q => -q);
+    const dl = Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]), sh = t.glow ? 0.8 + 0.3 * dl : t.gem ? 0.42 + 0.85 * dl * dl : 0.55 + 0.5 * dl;
+    draw.push({ k: (a[2] + b[2] + d[2]) * 0.85 + (a[1] + b[1] + d[1]) * 0.5 - (t.fixed ? 9 : 0), P, sh, t }); }
   draw.sort((p, q) => p.k - q.k); g.lineJoin = 'round'; g.lineWidth = Math.max(0.6, s * 0.012);
-  for (const o of draw) { const col = o.t.c.map(q => Math.min(255, Math.round(q * o.sh))); g.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`; g.strokeStyle = 'rgba(255, 255, 255, 0.55)'; if (o.t.gem) g.globalAlpha = 0.9; g.beginPath(); o.P.forEach((q, i) => { const X = x + q[0] * sc, Y = by - q[1] * sc * HK + q[2] * sc * 0.45; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); g.fill(); g.stroke(); g.globalAlpha = 1; }
-  // 魔法の光、回復のきらめき
+  // 回避：体が半分すけて、左右に残像がゆれる
+  const sway = Math.sin(S.t * 8 + u.ph) * s * 0.2, passes = fk ? [[sway, 0.25], [-sway, 0.25], [0, 0.62]] : [[0, 1]];
+  for (const ps of passes) for (const o of draw) { if (o.t.fixed && ps[0]) continue; const col = o.t.c.map(q => Math.min(255, Math.round(q * o.sh))); g.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`; g.strokeStyle = o.t.gem ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.55)'; g.globalAlpha = o.t.fixed ? 1 : ps[1]; g.beginPath(); o.P.forEach((q, i) => { const X = x + ps[0] + q[0] * sc, Y = by - q[1] * sc * HK + q[2] * sc * 0.45; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); g.fill(); g.stroke(); }
+  g.globalAlpha = 1;
   u.roles.forEach((k, i) => { const py = by - (i * 0.46 + 0.3 * (1 - i * 0.1)) * sc * HK;
     if (k === 'm') { const rr = s * (0.5 + 0.06 * Math.sin(S.t * 4 + u.ph + i)), gl = g.createRadialGradient(x, py, 0, x, py, rr); gl.addColorStop(0, 'rgba(170, 205, 255, 0.75)'); gl.addColorStop(0.4, 'rgba(90, 150, 255, 0.3)'); gl.addColorStop(1, 'rgba(90, 150, 255, 0)'); g.globalCompositeOperation = 'lighter'; g.fillStyle = gl; g.beginPath(); g.arc(x, py, rr, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over'; }
     if (k === 'h') for (let j = 0; j < 2; j++) { const q = (S.t * 0.45 + u.ph + j * 0.5 + i * 0.3) % 1, X = x + Math.sin(u.ph * 3 + j * 2.4 + i) * s * 0.3, Y = py - q * s * 0.55, d = s * 0.05; g.globalAlpha = 1 - q; g.strokeStyle = '#eafff2'; g.lineWidth = Math.max(1.2, s * 0.025); g.beginPath(); g.moveTo(X - d, Y); g.lineTo(X + d, Y); g.moveTo(X, Y - d); g.lineTo(X, Y + d); g.stroke(); g.globalAlpha = 1; } });
-  const ty = by - (u.n * 0.46 + 0.25) * sc * HK;
-  u.mods.forEach((m, i) => { const a = S.t * 2 + i * 2.1, X = x + Math.cos(a) * R * 0.8, Y = ty + Math.sin(a) * ry * 0.5; g.fillStyle = '#f2c14e'; g.strokeStyle = '#1d2430'; g.lineWidth = 1; g.beginPath(); g.arc(X, Y, Math.max(2.5, R * 0.13), 0, 7); g.fill(); g.stroke(); });
+  const hgt = (u.n * 0.46 + 0.2) * sc * HK;
+  // 連鎖：体のまわりを小さな稲妻が走る
+  if (fc) { let sd = (Math.floor(S.t * 10) * 7919 + Math.floor(u.ph * 1000)) >>> 0; const rr = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
+    g.lineJoin = 'miter'; for (let i = 0; i < 1 + fc; i++) { let X = x + (rr() - 0.5) * R * 1.6, Y = by - rr() * hgt; g.beginPath(); g.moveTo(X, Y); for (let j = 0; j < 4; j++) { X += (rr() - 0.5) * s * 0.34; Y -= (rr() - 0.35) * s * 0.2; g.lineTo(X, Y); } g.strokeStyle = 'rgba(255, 225, 90, 0.95)'; g.lineWidth = Math.max(2.4, s * 0.045); g.stroke(); g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, s * 0.016); g.stroke(); } g.lineJoin = 'round'; }
+  // あとから重ねた加護：頭の上に金色の輪
+  if (u.kago) { const hy = by - hgt - s * 0.16, hr = R * 0.62; g.strokeStyle = 'rgba(255, 236, 150, 0.5)'; g.lineWidth = Math.max(4, s * 0.1); g.beginPath(); g.ellipse(x, hy, hr, hr * 0.38, 0, 0, 7); g.stroke(); g.strokeStyle = '#f2c14e'; g.lineWidth = Math.max(2, s * 0.045); g.stroke(); }
 }
 // 加護の札（律印・法印だけのとき）
 function talisman(x, y, s, mods) {
@@ -204,7 +227,7 @@ function talisman(x, y, s, mods) {
   g.restore();
 }
 const cardIsUnit = () => S.card.some(k => ACT.includes(k));
-function drawCardAt(x, y, s) { if (cardIsUnit()) { const u = mkU(0, 0, 0, S.card); u.born = -9; figure(x, y, s, u, 0); } else talisman(x, y, s, S.card); }
+function drawCardAt(x, y, s, range) { if (cardIsUnit()) { const u = mkU(0, 0, 0, S.card); u.born = -9; u.ph = 0; if (range) drawRange(u, (dx, dz) => [x + dx * s * 0.5, y - dz * s * 0.3]); figure(x, y, s, u, 0); } else talisman(x, y, s, S.card); }
 function drawFx(f) { const p = proj(f.x, f.z, 0), q = f.t / 0.6; g.globalAlpha = Math.max(0, 1 - q); g.strokeStyle = f.c || '#1d2430'; g.lineWidth = Math.max(2, p.s * 0.12); g.beginPath(); g.ellipse(p.x, p.y, p.s * (0.3 + q * 1.1), p.s * (0.3 + q * 1.1) * 0.5, 0, 0, 7); g.stroke(); g.globalAlpha = 1; }
 // 墨メーター：書く枠のまわりに巻きつく弧
 function drawInk() {
@@ -227,11 +250,12 @@ let PV = { x: 80, y: 0, s: 70 }; // 左下の見本の位置
 function draw() {
   g.setTransform(DPR, 0, 0, DPR, 0, 0); drawGround(); if (S.drag) drawZone();
   const list = S.units.map(u => ({ z: u.z, u })).concat([{ z: FD - 1.3, b: 1 }, { z: BASEZ, b: 0 }]).sort((a, b) => b.z - a.z);
+  for (const u of S.units) { const tx = FWX / 2 - u.x, tz = (u.team ? BASEZ : FD - 1.3) - u.z, d = Math.hypot(tx, tz) || 1, hx = tx / d, hz = tz / d; drawRange(u, (dx, dz) => { const p = proj(u.x + dx * hz + dz * hx, u.z - dx * hx + dz * hz, 0); return [p.x, p.y]; }); }
   for (const f of S.fx) drawFx(f);
   for (const o of list) { if (o.u) { const p = proj(o.u.x, o.u.z, 0); figure(p.x, p.y, p.s * 1.4, o.u, Math.sin(S.t * 7 + o.u.ph)); } else drawBase(o.b); }
   drawInk();
   const top = document.getElementById('info').getBoundingClientRect().top; PV = { x: Math.min(86, W * 0.2), y: top - 20, s: Math.max(84, Math.min(130, W * 0.17)) };
-  if (S.card.length) { if (S.drag) { const w = unproj(S.drag.x, S.drag.y), ok = placeable(w); g.globalAlpha = ok ? 1 : 0.5; drawCardAt(S.drag.x, S.drag.y, ok ? proj(w.x, w.z, 0).s * 1.4 : PV.s * 0.8); g.globalAlpha = 1; } else drawCardAt(PV.x, PV.y, PV.s); }
+  if (S.card.length) { if (S.drag) { const w = unproj(S.drag.x, S.drag.y), ok = placeable(w); g.globalAlpha = ok ? 1 : 0.5; drawCardAt(S.drag.x, S.drag.y, ok ? proj(w.x, w.z, 0).s * 1.4 : PV.s * 0.8); g.globalAlpha = 1; } else drawCardAt(PV.x, PV.y, PV.s, true); }
 }
 let last = performance.now();
 function loop(now) { const dt = Math.min(0.05, (now - last) / 1000); last = now; step(dt); draw(); requestAnimationFrame(loop); }
@@ -273,7 +297,7 @@ cv.addEventListener('pointermove', e => { if (S.drag) { S.drag.x = e.clientX; S.
 const dragEnd = e => { if (!S.drag) return; const w = unproj(S.drag.x, S.drag.y); S.drag = null; if (!placeable(w)) return say('手前の明るいところに置けます');
   const cost = S.card.reduce((a, c) => a + COST(c), 0);
   if (cardIsUnit()) { addUnit(0, w.x, w.z, S.card); S.ink -= cost; S.card = []; say('式神を呼びました'); }
-  else { let best = null, bd = 1.8; for (const u of S.units) if (u.team === 0) { const d = Math.hypot(u.x - w.x, u.z - w.z); if (d < bd) { bd = d; best = u; } } if (!best) return say('加護は、味方の式神に重ねます'); best.mods = best.mods.concat(S.card); S.fx.push({ x: best.x, z: best.z, t: 0, c: '#f2c14e' }); S.ink -= cost; S.card = []; say('加護をつけました'); } };
+  else { let best = null, bd = 1.8; for (const u of S.units) if (u.team === 0) { const d = Math.hypot(u.x - w.x, u.z - w.z); if (d < bd) { bd = d; best = u; } } if (!best) return say('加護は、味方の式神に重ねます'); best.mods = best.mods.concat(S.card); best.kago = true; S.fx.push({ x: best.x, z: best.z, t: 0, c: '#f2c14e' }); S.ink -= cost; S.card = []; say('加護をつけました'); } };
 cv.addEventListener('pointerup', dragEnd); cv.addEventListener('pointercancel', () => { S.drag = null; });
 // ---- 書く枠（扇形） ----
 const pad = document.getElementById('pad'), pg = pad.getContext('2d'); let pts = [], down = false, fade = 0;
@@ -286,7 +310,7 @@ const padUp = () => { if (!down) return; down = false; let q = pts; if (q.length
   fade = 1; const iv = setInterval(() => { fade -= 0.08; padDraw(); if (fade <= 0 || down) { clearInterval(iv); if (!down) { pts = []; padDraw(); } } }, 30); };
 pad.addEventListener('pointerup', padUp); pad.addEventListener('pointercancel', padUp);
 addEventListener('resize', layout); layout();
-addUnit(0, 2.5, BASEZ + 2.5, ['p', 'p', 'p']); addUnit(0, 8.5, BASEZ + 3, ['m', 'm']); addUnit(0, 5.5, BASEZ + 5, ['r', 'r', 'fk']); addUnit(0, 1.5, BASEZ + 6, ['h', 'h', 'h']); addUnit(0, 9.5, BASEZ + 6.5, ['p', 'm', 'r']);
+addUnit(0, 2.5, BASEZ + 2.5, ['p', 'p', 'fa']); addUnit(0, 8.5, BASEZ + 3, ['m', 'm', 'rs']); addUnit(0, 5.5, BASEZ + 5, ['r', 'r', 'rf']); addUnit(0, 1.5, BASEZ + 6, ['h', 'h', 'fk']); addUnit(0, 9.5, BASEZ + 6.5, ['p', 'ra', 'ra']); addUnit(0, 4, BASEZ + 8, ['p', 'm', 'fc']); S.units[S.units.length - 1].kago = true;
 addUnit(1, 4, 19, ['p', 'h']); addUnit(1, 9, 21, ['m', 'm', 'm']); addUnit(1, 6, 16.5, ['r', 'r', 'r']); addUnit(1, 0.5, 22, ['h', 'fa']); addUnit(1, 11, 17.5, ['p']);
 syncInfo(); requestAnimationFrame(loop);
 </script>
