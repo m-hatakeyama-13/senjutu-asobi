@@ -23,7 +23,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #7f9a5e; ove
 <body>
 <canvas id="c" aria-label="戦場"></canvas>
 <div id="info" aria-live="polite"></div>
-<div id="ver" style="position:fixed;left:8px;top:6px;font-size:11px;color:rgba(29,36,48,0.55);pointer-events:none">版 12-23-1850</div>
+<div id="ver" style="position:fixed;left:8px;top:6px;font-size:11px;color:rgba(29,36,48,0.55);pointer-events:none">版 12-23-1853</div>
 <canvas id="pad" aria-label="印を書く枠"></canvas>
 <div id="padLabel">印を書く</div>
 <script>
@@ -91,7 +91,7 @@ if (typeof module !== 'undefined') module.exports = { SHAPES, recognize, resampl
 </script>
 <script>
 // 古い画面が残らないように、新しい版があれば読み直す
-const VER = '12-23-1850'; fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { t = t.trim(); if (t && t !== VER && !location.search.includes(t)) location.replace(location.pathname + '?v=' + t); }).catch(() => {});
+const VER = '12-23-1853'; fetch('version.txt?' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => { t = t.trim(); if (t && t !== VER && !location.search.includes(t)) location.replace(location.pathname + '?v=' + t); }).catch(() => {});
 // ---- 縦画面・奥行きのある見た目の試し（戦いの計算はしない） ----
 // 場の広さ（FWX×FD）や陣地の線は、機械の中だけの目安。画面には出さない。
 const FWX = 11, FD = 26, K = 0.38, HK = 0.8, ZONE = FD * 0.45;
@@ -190,17 +190,15 @@ const LIGHT = (() => { const l = [-0.45, 0.75, 0.5], n = Math.hypot(...l); retur
 const nMod = (u, k) => u.mods.filter(m => m === k).length;
 // 攻撃の届く範囲＝足もとの影。前（敵のほう）へ伸びる。射程で長く、範囲で広く
 function rangeShape(u) {
-  const nM = u.roles.filter(k => k === 'm').length, nP = u.roles.filter(k => k === 'p').length, nR = u.roles.filter(k => k === 'r').length;
-  const rs = nMod(u, 'rs'), ra = nMod(u, 'ra'), reach = (nM ? [2, 4, 6][nM - 1] : nP ? 1 : nR === 3 ? 7 : 3) + [0, 2, 4, 5, 6, 7][Math.min(5, rs)] + 0.3;
-  if (nM && !ra) return [[-0.13, 0], [-0.13, reach], [0.13, reach], [0.13, 0]];
-  const half = ra ? ra * 15 * Math.PI / 180 : 0.32, pts = [[0, 0]]; for (let i = 0; i <= 10; i++) { const a = -half + 2 * half * i / 10; pts.push([Math.sin(a) * reach, Math.cos(a) * reach]); } return pts;
+  const nM = u.roles.filter(k => k === 'm').length, rs = nMod(u, 'rs'), ra = nMod(u, 'ra');
+  const len = (nM ? 1.0 + 0.2 * nM : 0.9) + 0.4 * rs, half = (nM && !ra ? 0.1 : 0.3) + 0.2 * ra, pts = [[0, 0]];
+  for (let i = 0; i <= 10; i++) { const t = -half + 2 * half * i / 10; pts.push([Math.sin(t) * len, Math.cos(t) * len]); } return pts;
 }
-function drawRange(u, map) { const sh = rangeShape(u); if (!sh) return; g.fillStyle = 'rgba(20, 28, 40, 0.34)'; g.beginPath(); sh.forEach((q, i) => { const p = map(q[0], q[1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.closePath(); g.fill(); }
+function drawRange(u, map) { const sh = rangeShape(u); if (!sh) return; g.fillStyle = 'rgba(20, 28, 40, 0.24)'; g.beginPath(); sh.forEach((q, i) => { const p = map(q[0], q[1]); i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]); }); g.closePath(); g.fill(); }
 function figure(x, y, s, u, walk) {
   const fa = nMod(u, 'fa'), fixed = nMod(u, 'rf') > 0, fk = nMod(u, 'fk'), fc = nMod(u, 'fc'), ra = nMod(u, 'ra');
-  const R = 0.5 * s, ry = R * 0.5, grow = Math.min(1, (S.t - u.born) / 0.25), sc = s * 0.95 * grow, ang = S.t * 0.8 * (1 + 1.6 * fa) + u.ph, ca = Math.cos(ang), sa = Math.sin(ang), lift = fixed ? 0.13 * s : (0.14 + 0.04 * Math.sin(S.t * 2.2 + u.ph)) * s, shr = 0.85 * (1 + 0.3 * ra);
+  const R = 0.5 * s, ry = R * 0.5, grow = Math.min(1, (S.t - u.born) / 0.25), sc = s * 0.95 * grow, ang = S.t * 0.8 * (1 + 1.6 * fa) + u.ph, ca = Math.cos(ang), sa = Math.sin(ang), lift = fixed ? 0.13 * s : (0.14 + 0.04 * Math.sin(S.t * 2.2 + u.ph)) * s, shr = 0.8 * (1 + 0.12 * ra);
   g.fillStyle = 'rgba(29, 36, 48, 0.25)'; g.beginPath(); g.ellipse(x, y, R * shr, ry * shr, 0, 0, 7); g.fill();
-  g.lineWidth = Math.max(1.5, s * 0.06); g.strokeStyle = u.team ? '#7a1f18' : '#fcfaf4'; if (u.team) g.setLineDash([4, 3]); g.beginPath(); g.ellipse(x, y, R * (shr + 0.2), ry * (shr + 0.2), 0, 0, 7); g.stroke(); g.setLineDash([]);
   const by = y - lift, tris = meshOf(u.roles, fixed), draw = [];
   for (const t of tris) { const P = t.fixed ? t.v : t.v.map(q => [q[0] * ca - q[2] * sa, q[1], q[0] * sa + q[2] * ca]), a = P[0], b = P[1], d = P[2], e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]]; let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; const nl = Math.hypot(n[0], n[1], n[2]) || 1; n = n.map(q => q / nl);
     if (n[2] * 0.85 + n[1] * 0.5 < 0) n = n.map(q => -q);
@@ -209,10 +207,10 @@ function figure(x, y, s, u, walk) {
   draw.sort((p, q) => p.k - q.k); g.lineJoin = 'round'; g.lineWidth = Math.max(0.6, s * 0.012);
   // 回避：体が半分すけて、左右に残像がゆれる
   const sway = Math.sin(S.t * 8 + u.ph) * s * 0.2, passes = fk ? [[sway, 0.25], [-sway, 0.25], [0, 0.62]] : [[0, 1]];
-  for (const ps of passes) for (const o of draw) { if (o.t.fixed && ps[0]) continue; const col = o.t.c.map(q => Math.min(255, Math.round(q * o.sh))); g.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`; g.strokeStyle = o.t.gem ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.55)'; g.globalAlpha = o.t.fixed ? 1 : ps[1]; g.beginPath(); o.P.forEach((q, i) => { const X = x + ps[0] + q[0] * sc, Y = by - q[1] * sc * HK + q[2] * sc * 0.45; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); g.fill(); g.stroke(); }
+  for (const ps of passes) for (const o of draw) { if (o.t.fixed && ps[0]) continue; const col = o.t.c.map((q, ci) => u.team && !o.t.fixed ? Math.round(q * o.sh * 0.3 + [16, 14, 22][ci]) : Math.min(255, Math.round(q * o.sh))); g.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`; g.strokeStyle = u.team ? 'rgba(190, 185, 205, 0.4)' : o.t.gem ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.55)'; g.globalAlpha = o.t.fixed ? 1 : ps[1]; g.beginPath(); o.P.forEach((q, i) => { const X = x + ps[0] + q[0] * sc, Y = by - q[1] * sc * HK + q[2] * sc * 0.45; i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); g.closePath(); g.fill(); g.stroke(); }
   g.globalAlpha = 1;
   u.roles.forEach((k, i) => { const py = by - (i * 0.46 + 0.3 * (1 - i * 0.1)) * sc * HK;
-    if (k === 'm') { const rr = s * (0.5 + 0.06 * Math.sin(S.t * 4 + u.ph + i)), gl = g.createRadialGradient(x, py, 0, x, py, rr); gl.addColorStop(0, 'rgba(170, 205, 255, 0.75)'); gl.addColorStop(0.4, 'rgba(90, 150, 255, 0.3)'); gl.addColorStop(1, 'rgba(90, 150, 255, 0)'); g.globalCompositeOperation = 'lighter'; g.fillStyle = gl; g.beginPath(); g.arc(x, py, rr, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over'; }
+    if (k === 'm') { const rr = s * (0.5 + 0.06 * Math.sin(S.t * 4 + u.ph + i)), gl = g.createRadialGradient(x, py, 0, x, py, rr); gl.addColorStop(0, u.team ? 'rgba(120, 90, 200, 0.5)' : 'rgba(170, 205, 255, 0.75)'); gl.addColorStop(0.4, u.team ? 'rgba(80, 50, 160, 0.2)' : 'rgba(90, 150, 255, 0.3)'); gl.addColorStop(1, 'rgba(90, 150, 255, 0)'); g.globalCompositeOperation = 'lighter'; g.fillStyle = gl; g.beginPath(); g.arc(x, py, rr, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over'; }
     if (k === 'h') for (let j = 0; j < 2; j++) { const q = (S.t * 0.45 + u.ph + j * 0.5 + i * 0.3) % 1, X = x + Math.sin(u.ph * 3 + j * 2.4 + i) * s * 0.3, Y = py - q * s * 0.55, d = s * 0.05; g.globalAlpha = 1 - q; g.strokeStyle = '#eafff2'; g.lineWidth = Math.max(1.2, s * 0.025); g.beginPath(); g.moveTo(X - d, Y); g.lineTo(X + d, Y); g.moveTo(X, Y - d); g.lineTo(X, Y + d); g.stroke(); g.globalAlpha = 1; } });
   const hgt = (u.n * 0.46 + 0.2) * sc * HK;
   // 連鎖：体のまわりを小さな稲妻が走る
