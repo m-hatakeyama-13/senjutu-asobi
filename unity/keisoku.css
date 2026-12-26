@@ -3,5 +3,5 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #cfdcd2; ove
 #keisoku { position: fixed; left: calc(10px + env(safe-area-inset-left)); top: calc(10px + env(safe-area-inset-top)); padding: 8px 12px; background: rgba(250, 247, 238, 0.88); border-radius: 12px; font-size: 15px; line-height: 1.55; font-variant-numeric: tabular-nums; pointer-events: none; }
 #keisoku b { display: block; font-size: 17px; }
 #botan { position: fixed; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-#botan button, #botan a { border: 0; background: rgba(29, 36, 48, 0.72); color: #fff; border-radius: 999px; font: inherit; font-size: 15px; padding: 11px 18px; text-decoration: none; }
+#botan button { border: 0; background: rgba(29, 36, 48, 0.72); color: #fff; border-radius: 999px; font: inherit; font-size: 15px; padding: 11px 18px; }
 #botan .on { background: #2f62c9; }

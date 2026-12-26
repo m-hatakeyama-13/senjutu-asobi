@@ -2,33 +2,22 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>SENJUTU 見比べ</title>
-<style>
-html, body { margin: 0; height: 100%; font-family: "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif; color: #1d2430; background: #f3efe4; }
-main { max-width: 620px; margin: 0 auto; padding: calc(32px + env(safe-area-inset-top)) 20px 32px; }
-h1 { font-size: 24px; margin: 0 0 20px; } a.ookii { display: block; margin: 12px 0; padding: 18px 20px; border-radius: 14px; background: #27477a; color: #fff; text-decoration: none; font-size: 19px; font-weight: 700; } a.ookii.kurabe { background: #8a2e26; } a.ookii small { display: block; font-weight: 400; font-size: 14px; margin-top: 4px; opacity: 0.9; }
-#naraberu { display: none; position: fixed; inset: 0; background: #1d2430; gap: 3px; } #naraberu iframe { border: 0; flex: 1; min-width: 0; min-height: 0; background: #cfdcd2; }
-body.kurabe #naraberu { display: flex; } body.kurabe main { display: none; } @media (orientation: portrait) { #naraberu { flex-direction: column; } }
-#sousa { position: fixed; z-index: 2; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); display: none; justify-content: center; gap: 8px; } body.kurabe #sousa { display: flex; } #sousa a { background: rgba(29, 36, 48, 0.8); color: #fff; text-decoration: none; border-radius: 999px; padding: 11px 18px; font-size: 15px; } #sousa a.on { background: #2f62c9; }
-</style>
+<title>SENJUTU 試し</title>
+<link rel="stylesheet" href="keisoku.css">
 </head>
 <body>
-<main>
-<h1>同じ式神を、2つの道具で</h1>
-<a class="ookii" href="u/">Unity で作ったもの<small>始まるまでの秒数と、動きのなめらかさを見る</small></a>
-<a class="ookii" href="w/">今の Web の3D版<small>同じ測り方で見る</small></a>
-<a class="ookii kurabe" href="?kurabe=chikaku">並べて見比べる<small>見た目を比べる（2つ同時に動くので、数字は出さない）</small></a>
-</main>
-<div id="naraberu"></div>
-<nav id="sousa"><a data-v="chikaku" href="?kurabe=chikaku">近くで見る</a><a data-v="tooku" href="?kurabe=tooku">いつもの角度</a><a href="./">もどる</a></nav>
+<canvas id="c" tabindex="-1" aria-label="戦場"></canvas>
+<script src="keisoku.js"></script>
+<script src="Build/8b6fd106f5d7096005f4179f056026d5.loader.js"></script>
 <script>
-const v = new URLSearchParams(location.search).get('kurabe');
-if (v === 'chikaku' || v === 'tooku') {
-  document.body.classList.add('kurabe'); document.querySelector(`[data-v=${v}]`).classList.add('on');
-  for (const [d, t] of [['u', 'Unity'], ['w', 'Web']]) { const f = document.createElement('iframe'); f.title = t; f.src = `${d}/?ui=0&suji=0&n=1&v=${v}`; document.getElementById('naraberu').appendChild(f); }
-}
+const K = keisoku('SENJUTU');
+createUnityInstance(document.getElementById('c'), {
+  dataUrl: 'Build/d33ecdbce1d92d3d5bd43949249c1528.data', frameworkUrl: 'Build/f4472312287a650c36d11f5de8ca8195.framework.js', codeUrl: 'Build/060f8e0028a1d41918dad02a8b1647b6.wasm',
+  streamingAssetsUrl: 'StreamingAssets', companyName: 'SENJUTU', productName: 'SENJUTU Unity', productVersion: '0.1.0',
+  matchWebGLToCanvasSize: true, devicePixelRatio: Math.min(2, window.devicePixelRatio || 1),
+}, p => K.yomikomi(p)).then(u => K.hajimaru({ narabu: n => u.SendMessage('Ba', 'Narabu', n), miru: v => u.SendMessage('Ba', 'Miru', v) })).catch(e => K.shippai(e));
 </script>
 </body>
 </html>
