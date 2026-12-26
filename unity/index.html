@@ -4,20 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<title>SENJUTU 試し</title>
+<title>SENJUTU</title>
 <link rel="stylesheet" href="keisoku.css">
 </head>
 <body>
 <canvas id="c" tabindex="-1" aria-label="戦場"></canvas>
 <script src="keisoku.js"></script>
-<script src="Build/8b6fd106f5d7096005f4179f056026d5.loader.js"></script>
+<script src="Build/619feedbde20a1fb938dfd1ab03232bc.loader.js"></script>
 <script>
-const K = keisoku('SENJUTU');
+// Unity 6000.7.1 は、ブラウザの新しい機能（JSPI）があると、指で触ったときに失敗の窓を出す。ないものとして動かす（Unity が代わりの道を使う）
+WebAssembly.promising = WebAssembly.Suspending = undefined;
+const K = keisoku();
 createUnityInstance(document.getElementById('c'), {
-  dataUrl: 'Build/d33ecdbce1d92d3d5bd43949249c1528.data', frameworkUrl: 'Build/f4472312287a650c36d11f5de8ca8195.framework.js', codeUrl: 'Build/060f8e0028a1d41918dad02a8b1647b6.wasm',
+  dataUrl: 'Build/281d94aba94f53cf7229ead87c4f0c65.data', frameworkUrl: 'Build/526030c85199edd0932272b32b5002b5.framework.js', codeUrl: 'Build/f43d38e5c9fc0026d34c81c7aa95bd9e.wasm',
   streamingAssetsUrl: 'StreamingAssets', companyName: 'SENJUTU', productName: 'SENJUTU Unity', productVersion: '0.1.0',
   matchWebGLToCanvasSize: true, devicePixelRatio: Math.min(2, window.devicePixelRatio || 1),
-}, p => K.yomikomi(p)).then(u => K.hajimaru({ narabu: n => u.SendMessage('Ba', 'Narabu', n), miru: v => u.SendMessage('Ba', 'Miru', v) })).catch(e => K.shippai(e));
+}, p => K.yomikomi(p)).then(u => K.hajimaru(u)).catch(e => K.shippai(e));
 </script>
 </body>
 </html>
